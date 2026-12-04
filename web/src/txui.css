@@ -1,0 +1,163 @@
+/* ---------- wallet transactions: on the plate's own parts ---------- */
+.tx { display: grid; gap: 7px; justify-items: center; min-width: 0; }
+.tx-meta { margin-top: -6px; }
+.tx-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 0; font-size: 10.5px; color: var(--ink-3); letter-spacing: .02em; }
+.tx-steps li { display: flex; align-items: center; gap: 7px; white-space: nowrap; transition: color .25s; }
+.tx-steps li + li::before { content: ""; width: 22px; height: 2px; margin: 0 9px; border-radius: 1px; background: var(--groove); box-shadow: 0 1px 0 rgba(255,255,255,.07); }
+.tx-steps li > i { position: relative; flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--groove); box-shadow: inset 0 1px 2px #000, 0 0 0 2px #1a1e22, 0 0 0 3px #3a424a; transition: background .3s, box-shadow .3s; }
+/* waiting on the wallet or the chain: a ring runs round the socket */
+.tx-steps li[data-s=on] > i::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid transparent; border-top-color: rgba(240,244,248,.95); border-right-color: rgba(240,244,248,.35); animation: tx-spin 1s linear infinite; }
+/* landed: the socket takes a lit pin, like a stamp on the rail */
+.tx-steps li[data-s=done] > i { background: radial-gradient(circle at 35% 30%, #fff, #b8c0c7 45%, #3a4046); box-shadow: 0 0 10px rgba(255,190,140,.5), 0 0 0 2px #1a1e22, 0 0 0 3px #5a636c; }
+.tx-steps li[data-s=fail] > i { box-shadow: inset 0 1px 2px #000, 0 0 0 2px #1a1e22, 0 0 0 3px var(--heat), 0 0 10px rgba(255,77,0,.45); }
+.tx-steps li[data-s=on], .tx-steps li[data-s=done] { color: var(--ink); }
+.tx-steps li[data-s=fail] { color: var(--heat-2); }
+.tx-line { margin: 0; min-height: 1.35em; font-size: 11.5px; line-height: 1.35; color: var(--ink-3); text-align: center; }
+.tx-line:empty { min-height: 0; }
+.tx[data-state=wallet] .tx-line, .tx[data-state=pending] .tx-line { color: var(--ink-2); }
+.tx[data-state=done] .tx-line { color: var(--ink); }
+.tx[data-state=rejected] .tx-line, .tx[data-state=reverted] .tx-line, .tx[data-state=blocked] .tx-line { color: var(--heat-2); }
+.tx[data-state=idle] .tx-line:not(:empty) { color: var(--heat-2); }
+@keyframes tx-spin { to { transform: rotate(360deg); } }
+
+/* the small machined button used on rows, the rail, the register and the bond line */
+.tx-btn { height: 34px; padding: 0 14px; border-radius: 5px; border: 1px solid #6b747d; background: linear-gradient(180deg, #e9edf0, #b9c1c8); color: #111417; font: 600 12px/1 var(--f-label); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(255,255,255,.6) inset, 0 6px 16px rgba(0,0,0,.4); transition: filter .2s; }
+.tx-btn:hover { filter: brightness(1.06); }
+.tx-btn.decay { background: linear-gradient(180deg, #ff6a24, #d63e00); color: #fff; border-color: #ff8a4c; box-shadow: 0 1px 0 rgba(255,255,255,.25) inset, 0 6px 18px rgba(255,77,0,.28); }
+.tx-btn.trend { background: linear-gradient(180deg, #5b8fff, #2f62e0); color: #fff; border-color: #8fb3ff; box-shadow: 0 1px 0 rgba(255,255,255,.25) inset, 0 6px 18px rgba(61,123,255,.28); }
+.tx-btn.ghost { background: linear-gradient(180deg, #2c3238, #1b1f23); color: var(--ink); border-color: #4a535c; box-shadow: 0 1px 0 rgba(255,255,255,.08) inset, 0 3px 10px rgba(0,0,0,.45); }
+.tx-btn:disabled, .ep-go:disabled, .tk-btn:disabled { opacity: .42; cursor: default; filter: none; }
+/* busy: a light passes along the button while the wallet or the chain works */
+button.is-busy[data-tx] { opacity: .92 !important; cursor: progress; position: relative; overflow: hidden; }
+button.is-busy[data-tx]::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 140px; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.42), rgba(255,255,255,0)); animation: tx-sweep 1.4s linear infinite; pointer-events: none; }
+@keyframes tx-sweep { from { transform: translateX(-140px); } to { transform: translateX(560px); } }
+
+/* ---------- the account: menu button and its hanging tag ---------- */
+.btn-connect.acct { display: inline-flex; align-items: center; gap: 8px; font: 400 12.5px/1 var(--f-mono); letter-spacing: .02em; text-transform: none; }
+.acct-pin { flex: none; width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #b8c0c7 45%, #3a4046); box-shadow: 0 0 8px rgba(255,255,255,.35); }
+.btn-connect.acct em, .acct-dot { font: 600 10.5px/1 var(--f-mono); font-style: normal; color: #fff; background: linear-gradient(180deg, #ff6a24, #d63e00); border-radius: 9px; padding: 3px 6px 2px; box-shadow: 0 0 10px rgba(255,77,0,.35); }
+.btn-connect.acct.wrong { border-color: rgba(255,110,40,.75); }
+.btn-connect.acct.wrong .acct-pin { background: radial-gradient(circle at 35% 30%, #ffd2b8, #ff4d00 60%, #7a2400); box-shadow: 0 0 10px rgba(255,77,0,.6); }
+.acct-dot { position: absolute; right: -2px; top: 2px; }
+.acct-layer { position: fixed; inset: 0; z-index: 70; pointer-events: none; }
+.acct-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.acct-tag { pointer-events: auto; max-width: none; min-width: 0; padding: 12px 14px 14px 32px; }
+.acct-tag.right { padding: 12px 32px 14px 14px; border-radius: 9px 4px 4px 9px; transform-origin: calc(100% - 14px) 14px; }
+.acct-tag.right .tag-hole { left: auto; right: 9px; }
+.tk-key.locked em.none { color: var(--ink-3); }
+.acct-tag .t-code { letter-spacing: .04em; }
+.acct-bal { grid-template-columns: auto 1fr auto; margin-top: 8px; }
+.acct-bal i { color: var(--ink-3); }
+.acct-h { margin: 12px 0 6px; font-size: 10.5px; }
+.acct-list { display: grid; gap: 4px; }
+.acct-c { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "w v" "k v"; gap: 1px 10px; align-items: center; padding: 7px 9px; border-radius: 5px; background: rgba(0,0,0,.28); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); text-decoration: none; transition: background .2s; }
+.acct-c:hover { background: rgba(0,0,0,.45); }
+.acct-c b { grid-area: w; font: 600 14px/1.1 var(--f-display); color: var(--ink); }
+.acct-c span { grid-area: k; font: 500 10.5px/1.2 var(--f-mono); color: var(--ink-3); }
+.acct-c em { grid-area: v; font-style: normal; font-size: 13px; color: var(--ink); white-space: nowrap; }
+.acct-none { margin: 8px 0 0; font: 500 11.5px/1.4 var(--f-mono); color: var(--ink-3); }
+.acct-sw { display: grid; gap: 6px; justify-items: start; margin-top: 10px; }
+.acct-sw .tx-line { text-align: left; color: var(--ink-2); }
+.t-big.heat { color: var(--heat-2); }
+
+/* ---------- Epoch: the load panel ---------- */
+.ep-mine dd { white-space: normal; text-align: right; line-height: 1.55; }
+.ep-keybox { display: grid; gap: 10px; }
+.ep-key { width: 100%; }
+.ep-ks { display: block; }
+.tk-key.locked { cursor: default; border-color: #3a424a; }
+.tk-key.locked .tk-knob { transform: rotate(-45deg); opacity: .7; }
+.tk-key.locked em { color: var(--heat-2); }
+.ep-lock { display: block; font-size: 11.5px; line-height: 1.45; color: var(--heat-3); }
+.ep-reg { justify-self: start; font: 600 12px/1 var(--f-label); letter-spacing: .16em; text-transform: uppercase; color: var(--ink); text-decoration: none; }
+.ep-reg:hover { color: #fff; }
+.ep-up { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(0,0,0,.5); box-shadow: 0 -1px 0 rgba(255,255,255,.04); }
+.ep-up .tx { justify-items: stretch; } .ep-up .tx-btn { width: 100%; }
+.ep-perm { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ep-perm button, .tk-fork > div.pickable { position: relative; display: grid; gap: 4px; align-content: start; text-align: left; padding: 12px 12px 12px 30px; border-radius: 6px; border: 1px solid transparent; background: var(--groove); box-shadow: inset 0 1px 3px rgba(0,0,0,.8); border-top: 2px solid var(--ink-2); cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+.tk-fork > div.pickable { padding-left: 30px; }
+.ep-perm button.burn, .tk-fork > div.pickable.burn { border-top-color: var(--heat); }
+.ep-perm b { font: 400 13px/1.2 var(--f-mono); color: var(--ink); } .ep-perm .burn b { color: var(--heat-2); }
+.ep-perm span { font-size: 12px; line-height: 1.35; color: var(--ink-3); }
+.ep-perm .tk-mk-pin, .tk-fork > div.pickable::before { position: absolute; left: 11px; top: 14px; }
+.tk-fork > div.pickable::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #5a636b, #15181b); box-shadow: inset 0 1px 2px rgba(0,0,0,.8), 0 1px 0 rgba(255,255,255,.08); }
+.ep-perm button.on, .tk-fork > div.pickable.pick { border-color: rgba(255,255,255,.45); box-shadow: inset 0 1px 3px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.08), 0 0 18px rgba(255,255,255,.06); }
+.ep-perm button.burn.on, .tk-fork > div.pickable.burn.pick { border-color: rgba(255,110,40,.6); box-shadow: inset 0 1px 3px rgba(0,0,0,.8), 0 0 18px rgba(255,77,0,.14); }
+.ep-perm button.on .tk-mk-pin, .tk-fork > div.pickable.pick::before { background: radial-gradient(circle at 35% 30%, #fff, #c3cad1 50%, #5d646b); box-shadow: 0 0 10px rgba(255,255,255,.55); }
+.ep-perm button.burn.on .tk-mk-pin, .tk-fork > div.pickable.burn.pick::before { background: radial-gradient(circle at 35% 30%, #ffd2b8, #ff4d00 60%, #7a2400); box-shadow: 0 0 10px rgba(255,77,0,.6); }
+.ep-yours dd.heat { color: var(--heat-2); }
+.ep-bondout .heat { color: var(--heat-2); }
+
+/* ---------- Epoch: a missed stamp on the rail ---------- */
+.ep-rail li.miss .ep-sock::before { background: #07090b; box-shadow: inset 0 2px 3px #000, 0 0 0 4px #1a1e22, 0 0 0 5px var(--heat), 0 0 16px rgba(255,77,0,.5); }
+.ep-rail li.miss b { color: var(--ink); }
+.ep-rail li.miss em, .ep-rail li.miss small { color: var(--heat-2); }
+.ep-rail li.miss .tx { margin-top: 6px; }
+.ep-rail li.miss .tx { max-width: 100%; }
+.ep-rail li.miss .tx-btn { width: max-content; max-width: 100%; height: auto; min-height: 30px; padding: 6px 10px; font-size: 11px; line-height: 1.2; letter-spacing: .1em; white-space: normal; }
+
+/* ---------- Epoch: a week row pulls out its chain state and your share ---------- */
+.ep-gl-chain { position: relative; }
+.ep-gl-chain::before { content: ""; position: absolute; left: 4px; right: 4px; top: 50%; height: 2px; margin-top: -1px; background: #8d969f; border-radius: 1px; }
+.ep-gl-chain i { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #b8c0c7 45%, #3a4046); }
+.ep-act { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; gap: 10px 24px; align-items: center; margin: -4px 0 4px 96px; padding: 13px 16px 13px 18px; border-radius: 0 0 9px 9px;
+  background: linear-gradient(180deg, #0a0d0f, #121518); box-shadow: inset 0 3px 6px rgba(0,0,0,.85), 0 1px 0 rgba(255,255,255,.05); border-left: 2px solid #3a424a; }
+.ep-act::before { content: ""; position: absolute; left: -2px; top: -10px; width: 2px; height: 10px; background: #3a424a; }
+.ep-act > div { display: grid; gap: 5px; min-width: 0; }
+.ep-act .label { font-size: 10.5px; }
+.ep-act b { font-weight: 400; font-size: 12.5px; line-height: 1.45; color: var(--ink); }
+.ep-act b a { color: var(--ink); }
+.ep-act-go { display: flex !important; flex-wrap: wrap; gap: 10px 12px; justify-content: flex-end; align-items: start; }
+.ep-act-go .tx { justify-items: end; } .ep-act-go .tx-line { text-align: right; max-width: 26ch; }
+.ep-act.flash { animation: tx-flash 1.6s ease-out; }
+@keyframes tx-flash { 0%, 30% { box-shadow: inset 0 3px 6px rgba(0,0,0,.85), 0 0 0 1px rgba(255,255,255,.5), 0 0 28px rgba(255,255,255,.12); } 100% { box-shadow: inset 0 3px 6px rgba(0,0,0,.85), 0 1px 0 rgba(255,255,255,.05); } }
+
+/* ---------- $DECAY: your line on the register ---------- */
+.tk-rig.has-yours { height: calc(clamp(540px, calc(100svh - var(--menu-h) - 290px), 700px) + var(--yh, 0px)); }
+.tk-yours { padding-top: 12px; border-top: 1px solid rgba(0,0,0,.5); box-shadow: 0 -1px 0 rgba(255,255,255,.06); align-items: start; }
+.tk-yours > b { color: var(--ink); }
+.tk-yd { display: grid; gap: 8px; min-width: 0; }
+.tk-yd > span { color: var(--ink-2); font-size: 14.5px; line-height: 1.4; }
+.tk-ybar { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--groove); box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255,255,255,.07); }
+.tk-ybar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #8d969f, #f4f6f8); box-shadow: 0 0 8px rgba(255,255,255,.3); }
+.tk-ybar::after { content: ""; position: absolute; left: calc(var(--mark, 100%) - 1px); top: -4px; width: 2px; height: 14px; background: var(--cool-2); border-radius: 1px; }
+.tk-yact { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 10px; }
+.tk-yin { flex: 1 1 160px; min-width: 0; height: 34px; padding: 0 10px; }
+.tk-yin input { font-size: 15px; padding: 0; }
+.tk-yact .tx-btn { flex: none; }
+.tk-ymeta { display: grid; gap: 4px; margin-top: -2px; }
+.tk-ymeta .tx { justify-items: start; } .tk-ymeta .tx-steps { justify-content: flex-start; }
+.tk-ymeta .tx-line { text-align: left; } .tk-ymeta .tx-line:empty { display: none; }
+
+/* ---------- $DECAY: any oracle index, your bond on the line ---------- */
+.tk-any { cursor: text; }
+.tk-any input { width: 5.5ch; border: 0; padding: 0 1px; margin: 0 1px; border-radius: 2px; background: var(--groove); color: var(--ink); font: inherit; font-size: 10.5px; box-shadow: inset 0 1px 2px #000; outline: none; }
+.tk-any input:focus { box-shadow: inset 0 1px 2px #000, 0 0 0 1px var(--cool-2); }
+.tk-any em { text-transform: none; letter-spacing: .04em; font: 500 10px/1.2 var(--f-mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tk-tally .tk-none { grid-column: 1 / -1; padding: 18px; }
+.tk-none em { font-size: 13.5px; color: var(--ink-2); }
+.tk-bs.mine { border-color: #6b747d; box-shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 0 0 1px rgba(255,255,255,.06), 0 14px 30px rgba(0,0,0,.45); }
+.tk-fork > div.mine { border-top-color: #fff; box-shadow: inset 0 1px 3px rgba(0,0,0,.8), 0 0 22px rgba(255,255,255,.1); }
+.tk-fork > div.mine .tx { justify-items: start; margin-top: 4px; }
+.tk-fork > div.mine .tx-line { text-align: left; }
+.tk-act .tx-meta { flex-basis: 100%; margin-top: -4px; }
+.tk-btn.burn { background: linear-gradient(180deg, #ff6a24, #d63e00); color: #fff; border-color: #ff8a4c; }
+
+@media (max-width: 900px) {
+  .tk-rig.has-yours { height: calc(640px + var(--yh, 0px)); }
+}
+@media (max-width: 640px) {
+  .tk-rig.has-yours { height: calc(700px + var(--yh, 0px)); }
+  .tk-yours { grid-column: 1 / -1; }
+  .tk-yd > span { font-size: 13px; }
+  .tk-yin { flex-basis: 92px; } .tk-yact .tx-btn { padding: 0 10px; letter-spacing: .1em; }
+  .ep-act { grid-template-columns: minmax(0, 1fr); margin-left: 0; margin-top: -2px; border-left: 0; border-radius: 0 0 9px 9px; }
+  .ep-act::before { display: none; }
+  .ep-act > div:empty { display: none; }
+  .ep-act-go { justify-content: stretch; }
+  .ep-act-go .tx { justify-items: stretch; flex: 1 1 100%; } .ep-act-go .tx-btn { width: 100%; } .ep-act-go .tx-line { text-align: center; max-width: none; }
+  .ep-rail li.miss .tx { grid-column: 2 / -1; justify-items: start; margin-top: 4px; }
+  .ep-perm { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .tx-steps li[data-s=on] > i::after { animation: none; } }

@@ -1,0 +1,886 @@
+{
+  "type": "object",
+  "properties": {
+    "fetched": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "chain": {
+      "type": "object",
+      "properties": {
+        "utc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+        },
+        "hyperevm_block": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elysium_block": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "oracle_0807": {
+          "type": "object",
+          "properties": {
+            "BTC": {
+              "$ref": "#/$defs/oracleObservation"
+            },
+            "ETH": {
+              "$ref": "#/$defs/oracleObservation"
+            },
+            "SOL": {
+              "$ref": "#/$defs/oracleObservation"
+            },
+            "HYPE": {
+              "$ref": "#/$defs/oracleObservation"
+            },
+            "xyz:TSLA": {
+              "$ref": "#/$defs/oracleObservation"
+            },
+            "xyz:NVDA": {
+              "$ref": "#/$defs/oracleObservation"
+            },
+            "xyz:GOLD": {
+              "$ref": "#/$defs/oracleObservation"
+            },
+            "xyz:MSTR": {
+              "$ref": "#/$defs/oracleObservation"
+            },
+            "xyz:SP500": {
+              "$ref": "#/$defs/oracleObservation"
+            },
+            "xyz:ANT": {
+              "$ref": "#/$defs/oracleObservation"
+            }
+          },
+          "required": [
+            "BTC",
+            "ETH",
+            "SOL",
+            "HYPE",
+            "xyz:TSLA",
+            "xyz:NVDA",
+            "xyz:GOLD",
+            "xyz:MSTR",
+            "xyz:SP500",
+            "xyz:ANT"
+          ],
+          "additionalProperties": false
+        },
+        "inbox_paused": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$"
+        }
+      },
+      "required": [
+        "utc",
+        "hyperevm_block",
+        "elysium_block",
+        "oracle_0807",
+        "inbox_paused"
+      ],
+      "additionalProperties": false
+    },
+    "markets": {
+      "type": "object",
+      "properties": {
+        "BTC": {
+          "$ref": "#/$defs/market"
+        },
+        "ETH": {
+          "$ref": "#/$defs/market"
+        },
+        "SOL": {
+          "$ref": "#/$defs/market"
+        },
+        "HYPE": {
+          "$ref": "#/$defs/market"
+        },
+        "xyz:TSLA": {
+          "$ref": "#/$defs/market"
+        },
+        "xyz:NVDA": {
+          "$ref": "#/$defs/market"
+        },
+        "xyz:GOLD": {
+          "$ref": "#/$defs/market"
+        },
+        "xyz:MSTR": {
+          "$ref": "#/$defs/market"
+        },
+        "xyz:SP500": {
+          "$ref": "#/$defs/market"
+        },
+        "xyz:ANT": {
+          "$ref": "#/$defs/market"
+        }
+      },
+      "required": [
+        "BTC",
+        "ETH",
+        "SOL",
+        "HYPE",
+        "xyz:TSLA",
+        "xyz:NVDA",
+        "xyz:GOLD",
+        "xyz:MSTR",
+        "xyz:SP500",
+        "xyz:ANT"
+      ],
+      "additionalProperties": false
+    },
+    "epochs": {
+      "type": "object",
+      "properties": {
+        "deployed": {
+          "type": "boolean"
+        },
+        "contracts": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "vault": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]{40}$"
+                },
+                "lens": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]{40}$"
+                },
+                "relay": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]{40}$"
+                }
+              },
+              "required": [
+                "vault",
+                "lens",
+                "relay"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "params": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "slotThreshold": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "marketBond": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "epochOffset": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "house": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]{40}$"
+                },
+                "decayToken": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]{40}$"
+                }
+              },
+              "required": [
+                "slotThreshold",
+                "marketBond",
+                "epochOffset",
+                "house"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "markets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "marketId": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "BTC",
+                      "ETH",
+                      "SOL",
+                      "HYPE",
+                      "xyz:TSLA",
+                      "xyz:NVDA",
+                      "xyz:GOLD",
+                      "xyz:MSTR",
+                      "xyz:SP500",
+                      "xyz:ANT"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "leverage": {
+                "enum": [
+                  2,
+                  3,
+                  5
+                ]
+              },
+              "permanent": {
+                "type": "boolean"
+              },
+              "latestEpoch": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "marketId",
+              "name",
+              "index",
+              "leverage",
+              "permanent",
+              "latestEpoch"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "epochId": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "marketId": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "t0": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "day0": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "phase": {
+                "enum": [
+                  "LOADING",
+                  "RUNNING",
+                  "SETTLED",
+                  "VOIDED",
+                  "UNMATCHED"
+                ]
+              },
+              "stamps": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "minItems": 8,
+                "maxItems": 8
+              },
+              "vDecay": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "vTrend": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "hDecay": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "hTrend": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "matched": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "wDecay": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "houseSeeded": {
+                "type": "boolean"
+              },
+              "nextVoidAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "epochId",
+              "marketId",
+              "t0",
+              "day0",
+              "phase",
+              "stamps",
+              "vDecay",
+              "vTrend",
+              "hDecay",
+              "hTrend",
+              "matched",
+              "wDecay",
+              "houseSeeded",
+              "nextVoidAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "deployed",
+        "contracts",
+        "params",
+        "markets",
+        "items"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "deployed": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "contracts": {
+            "type": "object",
+            "properties": {
+              "vault": {
+                "type": "string",
+                "pattern": "^0x[0-9a-fA-F]{40}$"
+              },
+              "lens": {
+                "type": "string",
+                "pattern": "^0x[0-9a-fA-F]{40}$"
+              },
+              "relay": {
+                "type": "string",
+                "pattern": "^0x[0-9a-fA-F]{40}$"
+              }
+            },
+            "required": [
+              "vault",
+              "lens",
+              "relay"
+            ],
+            "additionalProperties": false
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "slotThreshold": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "marketBond": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "epochOffset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "house": {
+                "type": "string",
+                "pattern": "^0x[0-9a-fA-F]{40}$"
+              },
+              "decayToken": {
+                "type": "string",
+                "pattern": "^0x[0-9a-fA-F]{40}$"
+              }
+            },
+            "required": [
+              "slotThreshold",
+              "marketBond",
+              "epochOffset",
+              "house"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "contracts": {
+            "type": "null"
+          },
+          "params": {
+            "type": "null"
+          },
+          "markets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "marketId": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "BTC",
+                        "ETH",
+                        "SOL",
+                        "HYPE",
+                        "xyz:TSLA",
+                        "xyz:NVDA",
+                        "xyz:GOLD",
+                        "xyz:MSTR",
+                        "xyz:SP500",
+                        "xyz:ANT"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "leverage": {
+                  "enum": [
+                    2,
+                    3,
+                    5
+                  ]
+                },
+                "permanent": {
+                  "type": "boolean"
+                },
+                "latestEpoch": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "marketId",
+                "name",
+                "index",
+                "leverage",
+                "permanent",
+                "latestEpoch"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "epochId": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "marketId": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "t0": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "day0": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "phase": {
+                  "enum": [
+                    "LOADING",
+                    "RUNNING",
+                    "SETTLED",
+                    "VOIDED",
+                    "UNMATCHED"
+                  ]
+                },
+                "stamps": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "minItems": 8,
+                  "maxItems": 8
+                },
+                "vDecay": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "vTrend": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "hDecay": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "hTrend": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "matched": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "wDecay": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "houseSeeded": {
+                  "type": "boolean"
+                },
+                "nextVoidAt": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "epochId",
+                "marketId",
+                "t0",
+                "day0",
+                "phase",
+                "stamps",
+                "vDecay",
+                "vTrend",
+                "hDecay",
+                "hTrend",
+                "matched",
+                "wDecay",
+                "houseSeeded",
+                "nextVoidAt"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "history": {
+          "type": "string"
+        },
+        "prices": {
+          "type": "string"
+        },
+        "contractHistory": {
+          "type": "string"
+        },
+        "chainPriceDays": {
+          "type": "object",
+          "properties": {
+            "BTC": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "ETH": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "SOL": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "HYPE": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "xyz:TSLA": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "xyz:NVDA": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "xyz:GOLD": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "xyz:MSTR": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "xyz:SP500": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "xyz:ANT": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "blocks": {
+          "type": "object",
+          "properties": {
+            "hyperevm": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "elysium": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "hyperevm",
+            "elysium"
+          ],
+          "additionalProperties": false
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "history",
+        "prices",
+        "contractHistory",
+        "chainPriceDays",
+        "blocks",
+        "errors"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "fetched",
+    "chain",
+    "markets",
+    "epochs"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "market": {
+      "type": "object",
+      "properties": {
+        "weeks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "t0": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "S": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "minItems": 8,
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "t0",
+              "S"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "currentWeek": {
+          "type": "object",
+          "properties": {
+            "t0": {"type": "integer", "minimum": 0},
+            "S0": {"type": ["number", "null"], "exclusiveMinimum": 0},
+            "source": {"enum": ["dailyPx", "Hyperliquid", null]}
+          },
+          "required": ["t0", "S0", "source"],
+          "additionalProperties": false
+        },
+        "cur": {
+          "type": "object",
+          "properties": {
+            "t0": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "S0": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "now": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "hourly": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          },
+          "required": [
+            "t0",
+            "S0",
+            "now",
+            "hourly"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "weeks",
+        "cur"
+      ],
+      "additionalProperties": false
+    },
+    "oracleObservation": {
+      "type": "object",
+      "properties": {
+        "idx": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "raw": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$"
+        },
+        "err": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "read_utc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+        }
+      },
+      "required": [
+        "idx",
+        "raw",
+        "err"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

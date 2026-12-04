@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 600; src: url(../../fonts/BarlowSemiCondensed-600.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-weight: 500; src: url(../../fonts/Barlow-500.woff2) format('woff2'); }
+html, body { margin: 0; background: #14171a; }
+#og { position: relative; width: 1200px; height: 630px; overflow: hidden; }
+canvas, svg { position: absolute; left: 0; top: 0; }
+</style></head>
+<body><div id="og"><canvas id="metal" width="1200" height="630"></canvas><svg id="art" width="1200" height="630" viewBox="0 0 1200 630"></svg></div>
+<script>
+// brushed titanium, the same recipe as the site's plate texture
+function metal(cv, seed) {
+  const g = cv.getContext('2d'), w = cv.width, h = cv.height;
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const base = g.createLinearGradient(0, 0, w * 0.35, h);
+  base.addColorStop(0, '#20252a'); base.addColorStop(0.5, '#181c20'); base.addColorStop(1, '#121519');
+  g.fillStyle = base; g.fillRect(0, 0, w, h);
+  for (let i = 0, n = Math.floor(h * 2.4); i < n; i++) {
+    const y = rnd() * h, x = rnd() * w * 1.2 - w * 0.1, len = 60 + rnd() * w * 0.7, a = rnd() * 0.055, light = rnd() > 0.5;
+    g.strokeStyle = light ? `rgba(220,228,236,${a})` : `rgba(0,0,0,${a * 1.6})`;
+    g.lineWidth = 0.5 + rnd() * 0.9; g.beginPath(); g.moveTo(x, y); g.lineTo(x + len, y + (rnd() - 0.5) * 0.6); g.stroke();
+  }
+  const id = g.getImageData(0, 0, w, h), d = id.data;
+  for (let i = 0; i < d.length; i += 4) { const v = (rnd() - 0.5) * 7; d[i] += v; d[i + 1] += v; d[i + 2] += v; }
+  g.putImageData(id, 0, 0);
+  const vg = g.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.2, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)');
+  g.fillStyle = vg; g.fillRect(0, 0, w, h);
+}
+// two real 3× weeks: same pin, near the same finish, opposite sides of the bar (passed in as window.PAIR)
+function draw(pair) {
+  metal(document.getElementById('metal'), 7);
+  const P = { x0: 610, x1: 1128, y0: 86, y1: 470 }, mid = (P.y0 + P.y1) / 2;
+  const all = pair.flatMap(r => r.pts), xs = all.map(p => p.x), ys = all.map(p => p.y);
+  const xa = Math.min(...xs, 1) - 0.01, xb = Math.max(...xs, 1) + 0.01, ym = Math.max(0.04, ...ys.map(Math.abs)) * 1.12;
+  const X = x => P.x0 + 44 + (x - xa) / (xb - xa) * (P.x1 - P.x0 - 88), Y = y => mid - y / ym * (P.y1 - P.y0) * 0.42;
+  const path = r => r.pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(' ');
+  const col = r => r.D > 0 ? '#ff4d00' : '#3d7bff', glow = r => r.D > 0 ? 'rgba(255,77,0,.45)' : 'rgba(61,123,255,.5)';
+  const routes = pair.map(r => `<path d="${path(r)}" fill="none" stroke="${glow(r)}" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" filter="url(#bl)"/>`
+    + `<path d="${path(r)}" fill="none" stroke="${col(r)}" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>`
+    + r.pts.map((p, i) => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="${i === r.pts.length - 1 ? 6.5 : 3.4}" fill="${i === r.pts.length - 1 ? col(r) : '#0f1214'}" stroke="${col(r)}" stroke-width="2"/>`).join('')).join('');
+  const grooves = Array.from({ length: 9 }, (_, i) => { const y = P.y0 + 28 + i * (P.y1 - P.y0 - 56) / 8; return `<line x1="${P.x0 + 20}" y1="${y}" x2="${P.x1 - 20}" y2="${y}" stroke="#000" stroke-opacity=".28"/><line x1="${P.x0 + 20}" y1="${y + 1}" x2="${P.x1 - 20}" y2="${y + 1}" stroke="#fff" stroke-opacity=".035"/>`; }).join('');
+  const sockets = Array.from({ length: 8 }, (_, k) => { const x = 128 + k * (1072 - 128) / 7; return `<circle cx="${x}" cy="556" r="15" fill="#0b0d0f" stroke="#3a424a" stroke-width="2"/><circle cx="${x}" cy="556" r="15" fill="none" stroke="#fff" stroke-opacity=".06" stroke-width="1" transform="translate(0 1)"/><circle cx="${x}" cy="556" r="5" fill="${k === 0 ? '#e9edf0' : '#262c32'}"/>`; }).join('');
+  const mark = '<path d="M14 32 C30 2, 90 2, 106 32 L97 32 C84 13, 36 13, 23 32 Z" fill="#3d7bff"/><polygon points="16,32 30,58 44,32" fill="#ff4d00"/><polygon points="46,32 56,50 66,32" fill="#ff4d00" opacity=".8"/><polygon points="68,32 74,42 80,32" fill="#ff4d00" opacity=".58"/><rect x="12" y="28.5" width="96" height="7" rx="3.5" fill="#e9edf0"/><circle cx="14" cy="32" r="9.5" fill="#e9edf0"/><circle cx="14" cy="32" r="3.6" fill="#0f1214"/><circle cx="106" cy="32" r="9.5" fill="#e9edf0"/><circle cx="106" cy="32" r="3.6" fill="#0f1214"/>';
+  document.getElementById('art').innerHTML = `
+    <defs><filter id="bl" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>
+      <linearGradient id="pl" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#1d2227"/><stop offset="1" stop-color="#101315"/></linearGradient></defs>
+    <rect x="${P.x0}" y="${P.y0}" width="${P.x1 - P.x0}" height="${P.y1 - P.y0}" rx="16" fill="url(#pl)" stroke="#343b42"/>
+    <rect x="${P.x0 + 1}" y="${P.y0 + 1}" width="${P.x1 - P.x0 - 2}" height="${P.y1 - P.y0 - 2}" rx="15" fill="none" stroke="#fff" stroke-opacity=".06"/>
+    ${grooves}
+    <rect x="${P.x0 + 20}" y="${mid - 3}" width="${P.x1 - P.x0 - 40}" height="6" rx="3" fill="#c9d0d6"/>
+    <rect x="${P.x0 + 20}" y="${mid - 3}" width="${P.x1 - P.x0 - 40}" height="2" rx="1" fill="#fff" opacity=".5"/>
+    ${routes}
+    <circle cx="${X(1)}" cy="${mid}" r="13" fill="#e9edf0"/><circle cx="${X(1)}" cy="${mid}" r="5" fill="#0f1214"/>
+    <g transform="translate(84 84) scale(2.7)">${mark}</g>
+    <text x="78" y="392" font-family="Barlow Semi Condensed" font-weight="600" font-size="150" fill="#f3f6f8" letter-spacing="1">decay</text>
+    <text x="84" y="448" font-family="Barlow" font-weight="500" font-size="34" fill="#cfd6dc">Seven midnights. One split.</text>
+    <line x1="128" y1="556" x2="1072" y2="556" stroke="#07090b" stroke-width="6" stroke-linecap="round"/>
+    <line x1="128" y1="559" x2="1072" y2="559" stroke="#fff" stroke-opacity=".06" stroke-width="1"/>
+    ${sockets}`;
+}
+window.render = pair => document.fonts.ready.then(() => { draw(pair); return true; });
+</script></body></html>

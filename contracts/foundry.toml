@@ -1,0 +1,19 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+libs = ["lib"]
+solc = "0.8.30"
+evm_version = "cancun"
+optimizer = true
+via_ir = true
+deny = "warnings"
+fs_permissions = [{ access = "read", path = "./test/fixtures" }, { access = "read", path = "./script/deployment.json" }]
+
+[profile.default.fuzz]
+runs = 10000
+
+[profile.default.invariant]
+runs = 10000
+depth = 32
+fail_on_revert = true
