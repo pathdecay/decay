@@ -47,7 +47,7 @@ cast call 0x32bea2c906554518c86583901812cfac72b6e9cf 'epochView(uint256)((uint25
 | `RelayOracle` | HyperEVM 999 | `0x8ba1ab5c86aa160d24e2bd9400a001c6b6700903` | [`RelayOracle.sol`](contracts/src/RelayOracle.sol) |
 | `DecayVault` | Elysium 99901 | `0x8ba1ab5c86aa160d24e2bd9400a001c6b6700903` | [`DecayVault.sol`](contracts/src/DecayVault.sol) |
 | `DecayLens` | Elysium 99901 | `0x32bea2c906554518c86583901812cfac72b6e9cf` | [`DecayLens.sol`](contracts/src/DecayLens.sol) |
-| `$DECAY` | Elysium 99901 | Token link pending | — |
+| `$DECAY` | Elysium 99901 | `0xe0dd37c58bcc44ea9d61ce4428de8caec06615ba` | [Elysium explorer](https://elysium.kinetiq.xyz/explorer/address/0xe0dd37c58bcc44ea9d61ce4428de8caec06615ba) · [Link transaction](https://elysium.kinetiq.xyz/explorer/tx/0x5eedb55849dff1dcb77f9e058a839cc6939a4611bdfa0a374d6c6a49318af81e) |
 
 Deployed in HyperEVM block `52928621` and Elysium block `16388467`. The contracts also talk to addresses that are already there:
 
@@ -66,7 +66,7 @@ Eight stamps $S_0 \dots S_7$, one per 00:00 UTC, on one market at leverage $L \i
 
 $$r_k = \frac{S_k}{S_{k-1}} - 1 \qquad R_{\text{lin}} = L\left(\frac{S_7}{S_0} - 1\right) \qquad R_{\text{comp}} = \prod_{k=1}^{7} \max(1 + L r_k,\ 0.05) - 1$$
 
-$$D = R_{\text{lin}} - R_{\text{comp}} \qquad w_{\text{decay}} = \operatorname{clamp}\left(0.5 + \frac{D}{0.10},\ 0,\ 1\right)$$
+$$D = R_{\text{lin}} - R_{\text{comp}} \qquad w_{\text{decay}} = \text{clamp}\left(0.5 + \frac{D}{0.10},\ 0,\ 1\right)$$
 
 With $M = \min(V_{\text{DECAY}}, V_{\text{TREND}})$ matched on each side, DECAY receives $2M \cdot w_{\text{decay}}$ and TREND receives $2M \cdot (1 - w_{\text{decay}})$. At $|D| \ge 5$ percentage points one side takes the whole pool.
 

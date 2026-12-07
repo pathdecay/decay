@@ -392,7 +392,7 @@
           <div class="rec-swarm" id="rec-swarm"></div>
         </div>
       </section>
-      <footer class="foot"><div class="wrap">${MARK}<nav><a href="#epochs">Epochs</a><a href="#record">Record</a><a href="#token">$DECAY</a><a href="#docs">Docs</a></nav><span class="mono">Elysium 99901 · block ${Adapter.value(() => F.int(DATA.chain.elysium_block))}</span></div></footer>`;
+      <footer class="foot"><div class="wrap">${MARK}<nav><a href="#epochs">Epochs</a><a href="#record">Record</a><a href="#token">$DECAY</a><a href="#docs">Docs</a></nav><div class="foot-c"><span class="mono">Elysium 99901 · block ${Adapter.value(() => F.int(DATA.chain.elysium_block))}</span>${extLinks()}</div></div></footer>`;
 
       const drawer = $('#rec-drawer'), grid = $('#rec-grid');
       const cvHost = el('div', 'rg-cv'); cvHost.id = 'rec-cv';

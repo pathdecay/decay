@@ -464,7 +464,7 @@ PAGES.docs = {
           'Custom errors. DecayVault\'s and DecayMath\'s InvalidLeverage() share one selector.')}
       </div></section>
     </article>
-    <footer class="foot"><div class="wrap">${MARK}<nav><a href="#route">Route</a><a href="#epochs">Epochs</a><a href="#record">Record</a><a href="#token">$DECAY</a></nav><span class="mono">DCY-1 · ${T.wk(RUN_T0)} · Elysium 99901</span></div></footer>`;
+    <footer class="foot"><div class="wrap">${MARK}<nav><a href="#route">Route</a><a href="#epochs">Epochs</a><a href="#record">Record</a><a href="#token">$DECAY</a></nav><div class="foot-c"><span class="mono">DCY-1 · ${T.wk(RUN_T0)} · Elysium 99901</span>${extLinks()}</div></div></footer>`;
 
     this.off = [];
     /* ---- contents, running head ---- */

@@ -49,7 +49,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn-connect:hover { border-color: #6b747d; }
 .menu-burger { display: none; width: 40px; height: 40px; border: 0; background: none; position: absolute; right: max(12px, env(safe-area-inset-right, 0px)); top: 10px; }
 .menu-burger i { display: block; width: 20px; height: 2px; background: var(--ink); margin: 5px auto; }
-.menu-drawer { position: absolute; top: var(--menu-h); right: 0; left: 0; background: rgba(20,24,28,.98); padding: 12px max(16px, env(safe-area-inset-right, 0px)) 20px max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 4px; box-shadow: 0 20px 40px rgba(0,0,0,.6); }
+.menu-drawer { position: absolute; top: var(--menu-h); right: 0; left: 0; background: rgb(20,24,28); padding: 12px max(16px, env(safe-area-inset-right, 0px)) 20px max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 4px; box-shadow: 0 20px 40px rgba(0,0,0,.6); }
 .menu-drawer .btn-connect { margin-top: 10px; justify-self: start; }
 @media (max-width: 960px) {
   .menu-rail { grid-template-columns: auto 1fr; }
@@ -122,6 +122,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .foot .mark { width: 60px; height: 32px; }
 .foot a { color: var(--ink-2); text-decoration: none; } .foot a:hover { color: var(--ink); }
 .foot nav { display: flex; gap: 22px; flex-wrap: wrap; font: 600 12px/1 var(--f-label); letter-spacing: .16em; text-transform: uppercase; }
+.foot-c { display: grid; gap: 8px; justify-items: end; text-align: right; }
+.ext { font-size: 12px; color: var(--ink-4); white-space: nowrap; }
+.ext a, .foot .ext a, .nw-foot .ext a, .menu-drawer .ext a { font: inherit; letter-spacing: 0; text-transform: none; padding: 0; color: var(--ink-2); text-decoration: underline; text-decoration-color: rgba(170,179,188,.4); text-underline-offset: 3px; }
+.ext a:hover, .foot .ext a:hover, .nw-foot .ext a:hover, .menu-drawer .ext a:hover { color: var(--ink); text-decoration-color: currentColor; }
+.menu-drawer .ext { margin: 16px 0 0 12px; }
+@media (max-width: 760px) { .foot-c { justify-items: start; text-align: left; } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 

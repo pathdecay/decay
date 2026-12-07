@@ -272,7 +272,7 @@ PAGES.token = {
         </div>
       </div>
     </section>
-    <footer class="foot"><div class="wrap">${MARK}<nav><a href="#route">Route</a><a href="#epochs">Epochs</a><a href="#record">Record</a><a href="#docs">Docs</a></nav><span class="mono">Elysium 99901 · block ${Adapter.value(() => F.int(DATA.chain.elysium_block))}</span></div></footer>`;
+    <footer class="foot"><div class="wrap">${MARK}<nav><a href="#route">Route</a><a href="#epochs">Epochs</a><a href="#record">Record</a><a href="#docs">Docs</a></nav><div class="foot-c"><span class="mono">Elysium 99901 · block ${Adapter.value(() => F.int(DATA.chain.elysium_block))}</span>${extLinks()}</div></div></footer>`;
 
     this.off = [];
     /* ---- load frame ---- */

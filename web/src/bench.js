@@ -202,7 +202,7 @@ class NextWeek {
         <div class="lane lane-b"><span class="label">Register $DECAY</span><b>Fill first</b><p>${Adapter.value(() => `Wallets that register ${F.int(B.THRESH)} $DECAY fill the first ${Math.round(B.SLOT * 100)}% of a crowded side's matched size.`)}</p><a class="go2" href="#token">Register $DECAY →</a></div>
         <div class="lane lane-c"><span class="label">Bond $DECAY</span><b>Open a market</b><p>${Adapter.value(() => `Post ${F.int(B.BOND)} $DECAY to open a market on any verified oracle index, at 2×, 3× or 5×. A single run returns the bond. A permanent listing burns it.`)}</p><a class="go2" href="#token">Open a market →</a></div>
       </div>
-      <div class="nw-foot"><div class="cph">${MARK}<span class="mono"><i class="cph-n">decay · </i>Elysium 99901 · block ${Adapter.value(() => F.int(DATA.chain.elysium_block))}</span></div>
+      <div class="nw-foot"><div class="cph">${MARK}<div class="cph-t"><span class="mono"><i class="cph-n">decay · </i>Elysium 99901 · block ${Adapter.value(() => F.int(DATA.chain.elysium_block))}</span>${extLinks()}</div></div>
         <nav><a href="#epochs">Epochs</a><a href="#record">Record · ${S.stats.n} weeks</a><a href="#token">$DECAY</a><a href="#docs">Rule book</a></nav>
         <button class="cw" id="nw-cw">Connect wallet</button></div>`;
     $$('.side', node).forEach(b => b.onclick = () => this.setSide(this.side === b.dataset.side ? null : b.dataset.side));

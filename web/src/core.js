@@ -473,6 +473,11 @@ function tagLayer(host) {
 /* ---------- mark (SVG) ---------- */
 const MARK = `<svg class="mark" viewBox="0 0 120 64" aria-hidden="true"><path d="M14 32 C30 2, 90 2, 106 32 L97 32 C84 13, 36 13, 23 32 Z" fill="var(--cool)"/><polygon class="w1" points="16,32 30,58 44,32" fill="var(--heat)"/><polygon class="w2" points="46,32 56,50 66,32" fill="var(--heat)" opacity=".8"/><polygon class="w3" points="68,32 74,42 80,32" fill="var(--heat)" opacity=".58"/><rect x="12" y="28.5" width="96" height="7" rx="3.5" fill="var(--ink)"/><circle cx="14" cy="32" r="9.5" fill="var(--ink)"/><circle cx="14" cy="32" r="3.6" fill="var(--plate-0)"/><circle cx="106" cy="32" r="9.5" fill="var(--ink)"/><circle cx="106" cy="32" r="3.6" fill="var(--plate-0)"/></svg>`;
 
+/* ---------- the project's own places outside this site: source first, then the account ----------
+   Written as their addresses in the colophon's mono, like every other address on the site. New tab, no referrer, no parameters. */
+const EXT = [['https://github.com/pathdecay/decay', 'github.com/pathdecay/decay'], ['https://x.com/pathdecay', 'x.com/pathdecay']];
+const extLinks = () => `<span class="ext mono">${EXT.map(([href, text]) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`).join(' · ')}</span>`;
+
 /* ---------- router + menu ---------- */
 const PAGES = {};   // id -> {title, mount(root, arg), unmount?}
 const NAV = [['route', 'Route'], ['epochs', 'Epochs'], ['record', 'Record'], ['token', '$DECAY'], ['docs', 'Docs']];
@@ -483,7 +488,7 @@ function buildMenu() {
   m.innerHTML = `<div class="menu-rail"><nav class="menu-l">${left}</nav><a class="menu-mark" href="#route" aria-label="decay home">${MARK}<span class="wordmark">decay</span></a><nav class="menu-r">${right}</nav>
   <div class="menu-act"><button class="btn-cal" id="btn-cal" title="Calibrate the plate (tour)">?</button><button class="btn-connect" id="btn-connect">Connect</button></div>
   <button class="menu-burger" id="btn-burger" aria-label="Menu"><i></i><i></i></button></div>
-  <div class="menu-drawer" id="menu-drawer" hidden>${NAV.map(([id, t]) => `<a href="#${id}" data-nav="${id}">${t}</a>`).join('')}<button class="btn-connect" data-connect>Connect</button></div>`;
+  <div class="menu-drawer" id="menu-drawer" hidden>${NAV.map(([id, t]) => `<a href="#${id}" data-nav="${id}">${t}</a>`).join('')}<button class="btn-connect" data-connect>Connect</button>${extLinks()}</div>`;
   document.body.prepend(m);
   $('#btn-burger').onclick = () => { const d = $('#menu-drawer'); d.hidden = !d.hidden; };
   $$('[data-nav]', m).forEach(a => a.addEventListener('click', () => { $('#menu-drawer').hidden = true; }));

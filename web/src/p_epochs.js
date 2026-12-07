@@ -14,7 +14,7 @@ const runsAt = (m, L = 3) => m.weeks.map(w => ({ t0: w.t0, S: w.S, run: L === 3 
 const routesAt = (m, L = 3) => runsAt(m, L).map(w => ({ id: m.name + '@' + w.t0, market: m.name, w, pts: w.run.pts }));
 const getSide = () => { try { const s = sessionStorage.getItem('decay.side'); return s === 'decay' || s === 'trend' ? s : null; } catch (e) { return null; } };
 const putSide = s => { try { sessionStorage.setItem('decay.side', s); } catch (e) {} };
-const footer = () => `<footer class="foot"><div class="wrap">${MARK}<nav><a href="#route">Route</a><a href="#epochs">Epochs</a><a href="#record">Record</a><a href="#token">$DECAY</a><a href="#docs">Docs</a></nav><span class="mono">Elysium 99901 · block ${Adapter.value(() => F.int(DATA.chain.elysium_block))}</span></div></footer>`;
+const footer = () => `<footer class="foot"><div class="wrap">${MARK}<nav><a href="#route">Route</a><a href="#epochs">Epochs</a><a href="#record">Record</a><a href="#token">$DECAY</a><a href="#docs">Docs</a></nav><div class="foot-c"><span class="mono">Elysium 99901 · block ${Adapter.value(() => F.int(DATA.chain.elysium_block))}</span>${extLinks()}</div></div></footer>`;
 
 function domain(routes, minY = 0.07) {
   let span = 0.06, ymin = -minY, ymax = minY;
@@ -120,7 +120,11 @@ function engraveName(p, name, sub) {
   p.drawScale = () => {
     ds(); const g = p.g, x1 = p.X(p.o.xr[1]), y = p.Y(p.o.yr[1]) + 8, big = p.w < 380 ? 26 : 32;
     g.save(); g.textAlign = 'right'; g.textBaseline = 'top'; g.font = `700 ${big}px "Barlow Semi Condensed", sans-serif`;
-    g.fillStyle = 'rgba(225,232,238,0.16)'; g.fillText(name, x1 - 2, y + 1.2); g.fillStyle = 'rgba(3,4,6,0.78)'; g.fillText(name, x1 - 2, y);
+    // a cut into the plate: the upper wall in shadow, a faint lit lower lip, and a freshly cut floor of cool metal grey a little
+    // lighter than the plate that carries the reading; the floor shades from under the upper wall to the lower lip (same font, size and place)
+    const m = g.measureText(name), floor = g.createLinearGradient(0, y - m.actualBoundingBoxAscent, 0, y + m.actualBoundingBoxDescent);
+    floor.addColorStop(0, 'rgb(82,87,94)'); floor.addColorStop(1, 'rgb(116,122,130)');
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillText(name, x1 - 2, y - 1); g.fillStyle = 'rgba(225,232,238,0.16)'; g.fillText(name, x1 - 2, y + 1.2); g.fillStyle = floor; g.fillText(name, x1 - 2, y);
     p._name = { x1, y, big, nw: g.measureText(name).width }; g.restore();
   };
   // the line under the name reads the chain each frame; drawn after the grooves on a small dark plate, like the zone labels
@@ -599,7 +603,8 @@ PAGES.epoch = {
         g.fillText(nar ? (dn ? 'YOUR SIDE · PAID BELOW' : 'YOUR SIDE · PAID ABOVE') : (dn ? 'YOUR SIDE · DECAY IS PAID BELOW THE BAR' : 'YOUR SIDE · TREND IS PAID ABOVE THE BAR'), x0 + 8, yb + (dn ? 24 : -24)); g.restore(); }
       // engraved serial
       g.save(); g.font = '11px "Fragment Mono", monospace'; g.textAlign = 'right'; g.textBaseline = 'top'; const s = `PLATE ${m.name} · ${L}× · ${runs.length} WEEKS + ${W49}`, sy = plate.Y(o.yr[1]) - 4;
-      if (plate.w >= 560) { g.fillStyle = 'rgba(215,224,232,0.18)'; g.fillText(s, x1 - 12, sy + 1); g.fillStyle = 'rgba(2,3,5,0.85)'; g.fillText(s, x1 - 12, sy); } g.restore();
+      // same cut as the plate names; the 11 px strokes barely fill a pixel, so the floor sits a step lighter than theirs
+      if (plate.w >= 560) { g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillText(s, x1 - 12, sy - 1); g.fillStyle = 'rgba(215,224,232,0.18)'; g.fillText(s, x1 - 12, sy + 1); g.fillStyle = 'rgb(107,113,121)'; g.fillText(s, x1 - 12, sy); } g.restore();
     };
     const fit = () => { const nar = plate.w < 560; plate.o.payScale = !nar; if (nar) plate.pr = 22; };
     plate.on('resize', fit); fit();

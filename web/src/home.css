@@ -132,7 +132,7 @@
 .go2 { font-size: 12px; padding: 11px; }
 /* the colophon: the page ends inside the stage, on a machined base strip */
 .nw-foot { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 22px; align-items: center; padding: 9px 14px; border-radius: 8px; border: 1px solid var(--edge); background: linear-gradient(180deg, rgba(26,30,35,.95), rgba(17,20,23,.95)); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
-.cph { display: flex; align-items: center; gap: 12px; min-width: 0; } .cph .mark { width: 46px; height: 25px; flex: none; } .cph .mono { font-size: 11px; color: var(--ink-3); white-space: nowrap; } .cph-n { font-style: normal; }
+.cph { display: flex; align-items: center; gap: 12px; min-width: 0; } .cph-t { display: grid; gap: 3px; min-width: 0; } .cph .ext { font-size: 11px; } .cph .mark { width: 46px; height: 25px; flex: none; } .cph .mono { font-size: 11px; color: var(--ink-3); white-space: nowrap; } .cph-n { font-style: normal; }
 .nw-foot nav { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; font: 600 11.5px/1 var(--f-label); letter-spacing: .14em; text-transform: uppercase; }
 .nw-foot a { color: var(--ink-2); text-decoration: none; } .nw-foot a:hover { color: var(--ink); }
 .cw { font: 600 11.5px/1 var(--f-label); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); background: linear-gradient(180deg, #2c333a, #1d2125); border: 1px solid var(--edge); border-radius: 4px; padding: 9px 14px; cursor: pointer; }
@@ -180,5 +180,5 @@
   .mid { grid-template-columns: 1fr; gap: 6px; padding: 8px 10px; } .mid > .label { display: none; } .md em { display: none; } .mid > .mono { font-size: 10.5px; }
   .lane { padding: 10px 12px; gap: 6px; } .lane > b { font-size: 16px; } .side { padding: 7px 10px; } .side b { font-size: 13px; } .side i { font-size: 10px; }
   .go { padding: 11px; font-size: 12px; } .go2 { padding: 9px 10px; font-size: 11px; }
-  .nw-foot { padding: 7px 10px; } .nw-foot nav { font-size: 10px; letter-spacing: .1em; } .cph { gap: 8px; } .cph .mark { width: 34px; height: 18px; } .cph .mono { font-size: 9.5px; white-space: normal; line-height: 1.3; } .cph-n { display: none; } .cw { padding: 7px 10px; font-size: 10.5px; }
+  .nw-foot { padding: 7px 10px; } .nw-foot nav { font-size: 10px; letter-spacing: .1em; } .cph { gap: 8px; } .cph .mark { width: 34px; height: 18px; } .cph .mono { font-size: 9.5px; white-space: normal; line-height: 1.3; } .cph .ext { display: none; } .cph-n { display: none; } .cw { padding: 7px 10px; font-size: 10.5px; }
 }
