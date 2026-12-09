@@ -45,6 +45,8 @@ DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 ID_RE = re.compile(r"^[a-z0-9-]+$")
 HASH_RE = re.compile(r"^0x[0-9a-f]{64}$")
 ADDRESS_RE = re.compile(r"^0x[0-9a-f]{40}$")
+USER_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+SIDES = ("DECAY", "TREND")
 # recordStepBatch(uint256[] indices, uint256 day, uint64[] prices): the call a stamp ticket carries to DecayVault
 STEP_BATCH = "0x0c9e098d"
 
@@ -288,7 +290,118 @@ def links(url, rid, app):
     return {"receipt": f"{base}/r/{rid}/", "app": f"{base}/{app}", "ogImage": f"{base}/r/{rid}/og.png"}
 
 
-def epoch_receipt(data, epoch, market, relay, url, explorer):
+def next_loading(data, name, url):
+    """The market's 3× epoch taking deposits now (LOADING), for the next-week strip; None when there is none."""
+    epochs = data["epochs"]
+    if not epochs.get("deployed"):
+        return None
+    markets = {row["marketId"]: row for row in epochs.get("markets") or []}
+    open_ = sorted((e for e in epochs.get("items") or [] if e.get("phase") == "LOADING"
+                    and (markets.get(e["marketId"]) or {}).get("name") == name and markets[e["marketId"]]["leverage"] == 3),
+                   key=lambda e: (e["t0"], e["epochId"]))
+    if not open_:
+        return None
+    e = open_[0]
+    return {"epochId": e["epochId"], "week": week_key(e["t0"]), "t0": iso_utc(e["t0"]), "closesUtc": iso_utc(e["t0"]),
+            "vDecayUsdc": int(e["vDecay"]) / 1e6, "vTrendUsdc": int(e["vTrend"]) / 1e6,
+            "matchedPrincipalUsdc": int(e["matched"]) / 1e6, "url": f"{url or ''}/#epoch-{slug_of(name)}"}
+
+
+def _amount(value, where):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError(f"Settlement audit: {where} must be a non-negative number")
+    return round(float(value), 6)
+
+
+def _count(value, where, top=None):
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0 or (top is not None and value > top):
+        raise ValueError(f"Settlement audit: {where} must be an integer" + (f" from 0 to {top}" if top is not None else " ≥ 0"))
+    return value
+
+
+def _tx(value, where):
+    if value is None:
+        return None
+    if not isinstance(value, str) or not HASH_RE.match(value):
+        raise ValueError(f"Settlement audit: {where} must be a 0x-prefixed 32-byte lowercase hash")
+    return value
+
+
+def _claims(rows, where):
+    if rows is None:
+        return []
+    if not isinstance(rows, list):
+        raise ValueError(f"Settlement audit: {where} must be a list")
+    out = []
+    for i, row in enumerate(rows):
+        at = f"{where}[{i}]"
+        if not isinstance(row, dict) or not isinstance(row.get("user"), str) or not USER_RE.match(row["user"]):
+            raise ValueError(f"Settlement audit: {at}.user must be an address")
+        if row.get("side") not in SIDES:
+            raise ValueError(f"Settlement audit: {at}.side must be DECAY or TREND")
+        out.append({"user": row["user"].lower(), "side": row["side"], "amountUsdc": _amount(row.get("amountUsdc"), f"{at}.amountUsdc"),
+                    "tx": _tx(row.get("tx"), f"{at}.tx")})
+        if out[-1]["tx"] is None:
+            raise ValueError(f"Settlement audit: {at}.tx is required")
+    return out
+
+
+def load_audit(path, data):
+    """Settle or void transactions, claims and pool funding per epoch (the shared w50 audit format), checked fail-closed:
+    every hash and address is well formed, and nothing contradicts the epoch's phase and stamps in the snapshot."""
+    raw = json.loads(Path(path).read_text())
+    if not isinstance(raw, dict) or not isinstance(raw.get("epochs"), dict):
+        raise ValueError("Settlement audit must hold an 'epochs' object")
+    items = {e["epochId"]: e for e in data["epochs"].get("items") or []}
+    out = {}
+    for key, entry in raw["epochs"].items():
+        if not re.fullmatch(r"[1-9][0-9]*", str(key)) or not isinstance(entry, dict):
+            raise ValueError(f"Settlement audit: epoch key {key!r} must be an epoch id with an object")
+        eid, at = int(key), f"epoch {key}"
+        ep = items.get(eid)
+        if ep is None:
+            raise ValueError(f"Settlement audit: {at} is not in the snapshot")
+        rec = {"settleTx": _tx(entry.get("settleTx"), f"{at}.settleTx"), "settleBlock": _count(entry.get("settleBlock"), f"{at}.settleBlock"),
+               "voidTx": _tx(entry.get("voidTx"), f"{at}.voidTx"), "voidBlock": _count(entry.get("voidBlock"), f"{at}.voidBlock"),
+               "missingStep": _count(entry.get("missingStep"), f"{at}.missingStep", 7),
+               "payoutClaims": _claims(entry.get("payoutClaims"), f"{at}.payoutClaims"),
+               "refundClaims": _claims(entry.get("refundClaims"), f"{at}.refundClaims"), "depositorBreakdown": None}
+        brk = entry.get("depositorBreakdown")
+        if brk is not None:
+            if not isinstance(brk, dict):
+                raise ValueError(f"Settlement audit: {at}.depositorBreakdown must be an object")
+            rec["depositorBreakdown"] = {k: _amount(brk.get(k), f"{at}.depositorBreakdown.{k}") for k in ("houseUsdc", "teamUsdc", "externalUsdc")}
+            wallets = _count(brk.get("externalWallets"), f"{at}.depositorBreakdown.externalWallets")
+            if wallets is None:
+                raise ValueError(f"Settlement audit: {at}.depositorBreakdown.externalWallets is required")
+            rec["depositorBreakdown"]["externalWallets"] = wallets
+        phase = ep["phase"]
+        problems = []
+        if (rec["settleTx"] is None) != (rec["settleBlock"] is None) or (rec["voidTx"] is None) != (rec["voidBlock"] is None):
+            problems.append("a transaction and its block come together")
+        if rec["settleTx"] and phase != "SETTLED":
+            problems.append(f"settleTx for a {phase} epoch")
+        if rec["voidTx"] and phase != "VOIDED":
+            problems.append(f"voidTx for a {phase} epoch")
+        if rec["missingStep"] is not None and (phase != "VOIDED" or ep["stamps"][rec["missingStep"]]):
+            problems.append("missingStep must name an unstamped day of a voided epoch")
+        if rec["payoutClaims"] and phase != "SETTLED":
+            problems.append(f"payout claims for a {phase} epoch")
+        if rec["refundClaims"] and phase != "VOIDED":
+            problems.append(f"refund claims for a {phase} epoch")
+        if sum(c["amountUsdc"] for c in rec["payoutClaims"]) > 2 * int(ep["matched"]) / 1e6 + 1e-6:
+            problems.append("payout claims exceed the matched pool")
+        if sum(c["amountUsdc"] for c in rec["refundClaims"]) > (int(ep["vDecay"]) + int(ep["vTrend"])) / 1e6 + 1e-6:
+            problems.append("refund claims exceed the deposits")
+        if problems:
+            raise ValueError(f"Settlement audit disagrees with the snapshot for {at}: " + "; ".join(problems))
+        out[eid] = rec
+    return out
+
+
+def epoch_receipt(data, epoch, market, relay, url, explorer, audit=None):
     name, leverage = market["name"], market["leverage"]
     year, week = iso_week(epoch["t0"])
     rid = f"{slug_of(name)}-{year}-w{week:02d}"
@@ -345,6 +458,8 @@ def epoch_receipt(data, epoch, market, relay, url, explorer):
         "contracts": {"chainId": 99901, "vault": contracts["vault"], "lens": contracts["lens"], "relay": contracts["relay"],
                       "relayChainId": 999, "oracle": ORACLE},
         "links": {**links(url, rid, app), "vaultExplorer": f"{explorer}/address/{contracts['vault']}"},
+        "nextLoading": next_loading(data, name, url),
+        "settlement": (audit or {}).get(epoch["epochId"]),
         "source": {"snapshot": data["fetched"], "elysiumBlock": data["chain"]["elysium_block"]},
     }
     receipt["_draw"] = {"decimals": decimals, "routes": [{"pts": [(p["x"], p["y"]) for p in path], "style": "solid"}], "app": "/" + app}
@@ -375,6 +490,7 @@ def comparison_receipt(data, url):
         "diff": {"closeDiffPp": rnd(abs(a["run"]["move"] - b["run"]["move"]) * 100, 6),
                  "payoutDiffPp": rnd(abs(a["run"]["w"] - b["run"]["w"]) * 100, 6)},
         "links": links(url, rid, app),
+        "nextLoading": next_loading(data, name, url),
     }
     receipt["_draw"] = {"routes": [{"pts": [(p["x"], p["y"]) for p in w["run"]["pts"]], "style": s, "key": k}
                                    for w, s, k in ((a, "solid", "A"), (b, "dashed", "B"))], "app": "/" + app}
@@ -924,7 +1040,7 @@ box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 30px 60px rgba(0,0,0,.45)}
 .rc-sum dt{font:600 11.5px/1 var(--f-label);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
 .rc-sum dd{margin:9px 0 0;font:400 20px/1.2 var(--f-mono);font-variant-numeric:tabular-nums;color:var(--ink);overflow-wrap:anywhere}
 .rc-sum dd small{display:block;margin-top:5px;font:400 12.5px/1.4 var(--f-body);color:var(--ink-3)}
-.rc-sum .wide2{grid-column:span 2}.rc-sum .full{grid-column:1/-1}
+.rc-sum .wide2{grid-column:span 2}.rc-sum .wide3{grid-column:span 3}.rc-sum .full{grid-column:1/-1}
 .split{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--plate-2);box-shadow:inset 0 1px 2px rgba(0,0,0,.7);margin-top:10px}
 .split .s-d{background:linear-gradient(90deg,#c23a00,var(--heat))}.split .s-t{background:linear-gradient(90deg,var(--cool),#2a5bd6)}
 .rc-note{margin:14px 2px 0;color:var(--ink-3);font-size:13.5px;line-height:1.5;max-width:90ch}
@@ -955,18 +1071,32 @@ box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 30px 60px rgba(0,0,0,.45)}
 .rc-addr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin:0;font-size:14px}
 .rc-addr div{display:grid;gap:4px;min-width:0}.rc-addr dt{font:600 11.5px/1 var(--f-label);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
 .rc-addr dd{margin:0;font-family:var(--f-mono);overflow-wrap:anywhere;color:var(--ink-2)}.rc-addr a{color:var(--ink-2)}
+.rc-next{position:relative;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;gap:14px 32px;align-items:center;margin-top:30px;padding:18px 22px;
+border-radius:10px;background:linear-gradient(176deg,#22282e,#171b1f);border:1px solid #39414a;box-shadow:0 1px 0 rgba(255,255,255,.07) inset,0 14px 30px rgba(0,0,0,.35)}
+.rc-next::before{content:"";position:absolute;left:18px;right:18px;top:-1px;height:1px;background:linear-gradient(90deg,transparent,rgba(255,90,31,.6) 30%,rgba(61,123,255,.6) 70%,transparent)}
+.rc-next-h{display:grid;gap:8px}.rc-next-h .label{color:var(--ink-2)}.rc-next-h b{font-weight:400;font-size:15px;color:var(--ink)}
+.rc-next-b p{margin:0}.rc-next-b p.mono{font-size:15px;color:var(--ink)}.rc-next-b p+p{margin-top:5px;color:var(--ink-2);font-size:14.5px}
+.rc-chain .rc-ev{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:14px 16px;border-radius:8px;background:linear-gradient(176deg,#1d2227,#15191c);border:1px solid #2f363d}
+.rc-evn{font-size:14px;color:var(--ink)}.rc-evn i{font-style:normal;color:var(--ink-3)}.rc-chain .rc-ev>.mono{color:var(--ink-2);font-size:14px}.rc-ev-m{color:var(--ink-2);font-size:14px}.rc-ev-m b{font-weight:400;color:var(--ink)}
+.rc-ev-tx{margin-left:auto;font-size:14px}.rc-chain a{color:var(--ink-2);text-decoration:underline;text-decoration-color:rgba(170,179,188,.35);text-underline-offset:3px}.rc-chain a:hover{color:var(--ink)}
+.rc-claims{margin-top:14px}.rc-claims ol{list-style:none;margin:8px 0 0;padding:0}
+.rc-claims li{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.7fr) minmax(0,1fr) minmax(0,1.2fr);gap:4px 16px;padding:10px 4px;border-bottom:1px solid #20262b;font-size:14px;align-items:baseline}
+.rc-claims li span:nth-child(3){text-align:right}.rc-claims li .decay,.rc-claims li .trend{font:600 12px/1 var(--f-label);letter-spacing:.16em}
+.rc-sec>.rc-empty{margin:16px 2px 0;color:var(--ink-2)}.rc-empty .mono{font-size:14.5px}.rc-sec>.rc-fund{margin:18px 2px 0;color:var(--ink-2);font-size:14.5px}
 .foot{border-top:1px solid var(--edge);margin-top:64px;padding:40px 0 60px;color:var(--ink-3);font-size:13px}
 .foot .wrap{display:flex;flex-wrap:wrap;gap:18px 40px;justify-content:space-between;align-items:center}
 .foot .mark{width:60px;height:32px}.foot a{color:var(--ink-2);text-decoration:none}.foot a:hover{color:var(--ink)}
 .foot nav{display:flex;gap:22px;flex-wrap:wrap;font:600 12px/1 var(--f-label);letter-spacing:.16em;text-transform:uppercase}
 .foot-c{display:grid;gap:8px;justify-items:end;text-align:right}.ext{font-size:12px;color:var(--ink-4)}
 .ext a{text-decoration:underline;text-decoration-color:rgba(170,179,188,.4);text-underline-offset:3px}
-@media (max-width:960px){.rc-head{grid-template-columns:minmax(0,1fr)}.rc-cta{min-width:0;max-width:520px}.rc-sum{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:960px){.rc-sum .wide3{grid-column:span 1}.rc-head{grid-template-columns:minmax(0,1fr)}.rc-cta{min-width:0;max-width:520px}.rc-sum{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:700px){
 .rc-head{padding:30px 0 22px}.rc-sub{font-size:15px}.rc-lede{font-size:16px}.rc-pill{font-size:12.5px;letter-spacing:.12em}
 .rc-sum dd{font-size:17px}.rc-cards{grid-template-columns:1fr}.rc-card dl{grid-template-columns:repeat(2,minmax(0,1fr))}.rc-addr{grid-template-columns:1fr}
 .rc-t{display:none}.rc-m,.rc-m-h{display:block}.rc-m li{display:grid}.rc-addr dd{font-size:12px}
-.foot-c{justify-items:start;text-align:left}}
+.foot-c{justify-items:start;text-align:left}
+.rc-next{grid-template-columns:minmax(0,1fr);padding:16px 16px 18px}.rc-next .btn{width:100%}.rc-next-b p.mono{font-size:14px}
+.rc-ev-tx{margin-left:0}.rc-claims li{grid-template-columns:minmax(0,1fr) auto;padding:10px 2px}.rc-claims li span:nth-child(3){text-align:left}.rc-claims li span:nth-child(2),.rc-claims li span:nth-child(4){text-align:right}}
 """
 
 PAGE_MARK = ('<svg class="mark" viewBox="0 0 120 64" aria-hidden="true">'
@@ -1083,6 +1213,62 @@ def tx_cell(href, value):
     return f'<td class="l">{short_link(href, value)}</td>' if value else '<td class="l dim">·</td>'
 
 
+def loading_strip(r):
+    """The week taking deposits now, under the receipt: its pools, and the way in."""
+    nl = r.get("nextLoading")
+    if not nl:
+        return ""
+    t = datetime.datetime.fromisoformat(nl["closesUtc"].replace("Z", "+00:00"))
+    closes = f"closes {t.day} {MONTHS[t.month - 1]} {t:%H:%M} UTC"
+    return ('<section class="rc-next" aria-label="Next week loading">'
+            f'<div class="rc-next-h"><span class="label">NEXT WEEK LOADING · {esc(nl["week"])}</span><b class="mono">{esc(closes)}</b></div>'
+            f'<div class="rc-next-b"><p class="mono">DECAY {money(nl["vDecayUsdc"])} · TREND {money(nl["vTrendUsdc"])} USDC · '
+            f'{money(nl["matchedPrincipalUsdc"])} matched each side</p><p>Deposits from 1 USDC · no $DECAY required.</p></div>'
+            f'<a class="btn primary" href="/#epoch-{esc(r["slug"])}">Load {esc(nl["week"])} →</a></section>')
+
+
+def short_addr(value):
+    return f"{value[:6]}…{value[-4:]}"
+
+
+def settlement_section(r, explorer):
+    """For a settled or voided week with an audit: the settle or void transaction, every claim so far, and who funded the pool."""
+    s, phase = r.get("settlement"), r["phase"]
+    if not s or phase not in ("SETTLED", "VOIDED"):
+        return ""
+    settled = phase == "SETTLED"
+    name, tx, block = ("EpochSettled", s["settleTx"], s["settleBlock"]) if settled else ("EpochVoided", s["voidTx"], s["voidBlock"])
+    claims = s["payoutClaims"] if settled else s["refundClaims"]
+    claim_name, call = ("PayoutClaimed", "claimPayout()") if settled else ("Refunded", "claimRefund()")
+    rows = []
+    if tx:
+        extra = ""
+        if not settled and s["missingStep"] is not None:
+            day = (r["stamps"][s["missingStep"]]["day"]) * DAY_MS
+            extra = f'<span class="rc-ev-m">missing stamp <b class="mono">S{s["missingStep"]}</b> · {day_stamp(day)} 00:00 UTC</span>'
+        rows.append(f'<div class="rc-ev"><span class="rc-evn mono">{name}</span><span class="mono">block {block:,}</span>{extra}'
+                    f'<span class="rc-ev-tx mono">{short_link(f"{explorer}/tx/{tx}", tx)}</span></div>')
+    if claims:
+        items = "".join(
+            f'<li><span class="mono" title="{esc(c["user"])}">{esc(short_addr(c["user"]))}</span>'
+            f'<span class="{"decay" if c["side"] == "DECAY" else "trend"}">{c["side"]}</span>'
+            f'<span class="mono">{money(c["amountUsdc"])} USDC</span>'
+            f'<span class="mono">{short_link(f"{explorer}/tx/{c["tx"]}", c["tx"])}</span></li>' for c in claims)
+        rows.append(f'<div class="rc-claims"><span class="rc-evn mono">{claim_name} <i>· {len(claims)}</i></span><ol>{items}</ol></div>')
+    else:
+        rows.append(f'<p class="rc-empty">No wallet has called <span class="mono">{call}</span> yet.</p>')
+    b = s.get("depositorBreakdown")
+    if b:
+        parts = [f"{money(b['houseUsdc'])} USDC house seed", f"{money(b['externalUsdc'])} USDC external"
+                 + (f" from {b['externalWallets']} wallet{'s' if b['externalWallets'] != 1 else ''}" if b["externalWallets"] else "")]
+        if b["teamUsdc"]:
+            parts.append(f"{money(b['teamUsdc'])} USDC team")
+        rows.append(f'<p class="rc-fund">Pool funding: {" · ".join(parts)}</p>')
+    head = ("Settled on chain", "<span class=\"mono\">settle()</span> fixed the split. Each wallet then claims its own share; these are the claims so far.") if settled else \
+        ("Voided on chain", "<span class=\"mono\">voidEpoch()</span> voided the week over a missing stamp. Each depositor claims the whole deposit back; these are the refunds so far.")
+    return (f'<section class="rc-sec rc-chain"><h2>{head[0]}</h2><p>{head[1]}</p>' + "".join(rows) + "</section>")
+
+
 def epoch_page(r, data, url, explorer):
     s, n, label, lev = r["summary"], r["stampsReceived"], r["label"], r["leverage"]
     phase = r["phase"]
@@ -1138,6 +1324,9 @@ def epoch_page(r, data, url, explorer):
                        f'<span class="decay">{s["per200"]["decay"]:.2f}</span> : <span class="trend">{s["per200"]["trend"]:.2f}</span>',
                        f'<div class="split"><i class="s-d" style="flex:{w:.6f}"></i><i class="s-t" style="flex:{1 - w:.6f}"></i></div>',
                        None, "wide2"))
+    if phase == "VOIDED":
+        cells.append(("Refundable", f"{money(pool['vDecayUsdc'] + pool['vTrendUsdc'])} USDC",
+                      f'<small>every deposit, in full, with <span class="mono">claimRefund()</span></small>', None, "wide3"))
     if phase == "SETTLED":
         cells.append(("Allocated pool · DECAY : TREND",
                       f'<span class="decay">{money(pool["allocatedDecayUsdc"])}</span> : <span class="trend">{money(pool["allocatedTrendUsdc"])}</span> USDC',
@@ -1202,6 +1391,7 @@ def epoch_page(r, data, url, explorer):
             f'and stored by DecayVault. Below the rod the gap pays DECAY, above it TREND; the gauge on the right reads the split, '
             f'and past ±5%p one side takes all 200.</p>'
             f'<dl class="rc-sum">{"".join(sum_html)}</dl>{note}'
+            + settlement_section(r, explorer) + loading_strip(r) +
             '<section class="rc-sec"><h2>Eight midnights</h2>'
             '<p>One row per 00:00 UTC stamp. <span class="mono">r_k</span> is the day\'s move, <span class="mono">D</span> the gap after it. '
             'The links open the HyperEVM transaction that read the price and the Elysium ticket that carried it to DecayVault.</p>'
@@ -1266,7 +1456,7 @@ def comparison_page(r, data, url):
             f'<section class="rc-frame rc-plate"><i class="rv"></i><i class="rv"></i><i class="rv"></i><i class="rv"></i>{plate}</section>'
             '<p class="rc-cap">Both weeks start on the same pin. A is solid, B dashed. Orange days moved the gap toward DECAY, blue toward TREND; '
             'below the rod the gap pays DECAY, past −5%p it takes all 200.</p>'
-            f'<div class="rc-cards">{card(A, "A")}{card(B, "B")}</div>'
+            f'<div class="rc-cards">{card(A, "A")}{card(B, "B")}</div>' + loading_strip(r) +
             '<section class="rc-sec"><h2>Worked out</h2><p>Both weeks, step by step, at 3×. The last column is the gap of A minus the gap of B.</p>'
             '<table class="rc-t"><thead><tr><th class="nc">k</th><th class="nc">A S_k</th><th class="nc">A r_k</th><th class="nc">A gap</th>'
             '<th class="nc">B S_k</th><th class="nc">B r_k</th><th class="nc">B gap</th><th class="nc">A − B</th></tr></thead>'
@@ -1353,7 +1543,8 @@ def llms(data, receipts, url, explorer, deployment, pool_id):
         "",
         f"- {base}/snapshot.json: every market's weekly 00:00 UTC paths, the deployed contracts and every epoch with its stamps.",
         f"- {base}/r/index.json: every per-week receipt.",
-        f"- {base}/r/<id>/data.json: one receipt: stamps with their HyperEVM transaction and Elysium ticket, the summary and the pool.",
+        f"- {base}/r/<id>/data.json: one receipt: stamps with their HyperEVM transaction and Elysium ticket, the summary, the pool, "
+        "the market's next week taking deposits (nextLoading), and, once known, the settle or void transaction and the claims (settlement).",
         f"- {base}/r/<id>/: the same receipt as a page; {base}/r/<id>/og.png is its link card.",
         "",
         "## Receipts",
@@ -1384,13 +1575,14 @@ def llms(data, receipts, url, explorer, deployment, pool_id):
 
 # ---------------------------------------------------------------- entry point
 
-def build_receipts(data, out, url, relay_path, deployment, adapter_source):
+def build_receipts(data, out, url, relay_path, deployment, adapter_source, audit_path=None):
     pool = re.search(r"const DECAY_POOL = '(0x[0-9a-f]{64})';", adapter_source)
     explorer = re.search(r"blockExplorerUrls: \['(https://[^']+)'\]", adapter_source)
     if not pool or not explorer:
         raise ValueError("adapter.js must name DECAY_POOL and the Elysium explorer")
     pool_id, explorer = pool.group(1), explorer.group(1)
     relay = json.loads(Path(relay_path).read_text()) if relay_path else None
+    audit = load_audit(audit_path, data) if audit_path else None
     receipts = []
     comparison = comparison_receipt(data, url)
     if comparison:
@@ -1400,7 +1592,7 @@ def build_receipts(data, out, url, relay_path, deployment, adapter_source):
         market = markets.get(epoch["marketId"])
         if not market or market["name"] not in FLAGSHIP or market["leverage"] != 3 or epoch["phase"] not in KEPT:
             continue
-        receipts.append(epoch_receipt(data, epoch, market, relay, url, explorer))
+        receipts.append(epoch_receipt(data, epoch, market, relay, url, explorer, audit))
     ids = [r["id"] for r in receipts]
     if len(ids) != len(set(ids)) or not all(ID_RE.match(i) for i in ids):
         raise ValueError(f"Receipt ids must be unique and lowercase: {ids}")

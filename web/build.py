@@ -51,7 +51,7 @@ def site_url(url):
     return url.rstrip("/")
 
 
-def build(snapshot, out, config, url=None, relay=None):
+def build(snapshot, out, config, url=None, relay=None, audit=None):
     policy = json.loads((ROOT.parent / "contracts/script/deployment.json").read_text())
     config = {**config, "policy": {key: policy[key] for key in ("slotThreshold", "marketBond", "epochOffset")}}
     data = json.loads(snapshot.read_text())
@@ -68,6 +68,13 @@ def build(snapshot, out, config, url=None, relay=None):
     js = "\n".join((SRC / f"{stem}.js").read_text() for stem in JS)
     template = (SRC / "index_src.html").read_text()
     template = template.replace('<meta name="claude:viewport-fit-sides" content="cover">\n', "")
+    out.mkdir(parents=True, exist_ok=True)
+    # per-week receipts and llms.txt first: the app links a week's receipt only when one was made
+    # (the relay journal adds each stamp's HyperEVM transaction and Elysium ticket, the audit the settlement and claims)
+    if audit is not None and not audit.is_file():
+        raise FileNotFoundError(f"Settlement audit not found: {audit}")
+    config["receipts"] = receipts.build_receipts(data, out, url, relay if relay and relay.exists() else None, policy,
+                                                 (SRC / "adapter.js").read_text(), audit)
     if url:
         # og:image and og:url need absolute URLs, so they exist only when the site URL is known
         card = (f'<meta property="og:url" content="{url}/">\n<meta property="og:image" content="{url}/og.png">\n'
@@ -82,14 +89,11 @@ def build(snapshot, out, config, url=None, relay=None):
     result = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
               '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
               + head + "</head><body>" + marker + body + "</body></html>")
-    out.mkdir(parents=True, exist_ok=True)
     (out / "index.html").write_text(result)
     for source, name in ASSET_FILES:
         shutil.copyfile(ASSETS / source, out / name)
     if snapshot.resolve() != (out / "snapshot.json").resolve():
         shutil.copyfile(snapshot, out / "snapshot.json")
-    # per-week receipts and llms.txt; the relay journal adds each stamp's HyperEVM transaction and Elysium ticket
-    receipts.build_receipts(data, out, url, relay if relay and relay.exists() else None, policy, (SRC / "adapter.js").read_text())
 
 
 def main():
@@ -101,10 +105,11 @@ def main():
     parser.add_argument("--token-price-url", type=loopback_rpc)
     parser.add_argument("--site-url", type=site_url)
     parser.add_argument("--relay", type=Path, help="relay journal (relay.json): links each stamp to its relay transaction")
+    parser.add_argument("--audit", type=Path, help="settlement audit (JSON): settle or void transaction, claims and pool funding per epoch")
     args = parser.parse_args()
     settings = {name: value for name, value in (("elysium", args.elysium_rpc), ("info", args.info_url),
                                                 ("tokenPriceUrl", args.token_price_url)) if value}
-    build(args.snapshot, args.out, settings, args.site_url, args.relay)
+    build(args.snapshot, args.out, settings, args.site_url, args.relay, args.audit)
 
 
 if __name__ == "__main__":

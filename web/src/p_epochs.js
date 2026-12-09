@@ -508,6 +508,14 @@ PAGES.epoch = {
     const open = Boolean(Adapter.market(m, L)), W49 = T.wk(RUN_T0), W50 = T.wk(LOAD_T0);
     const actualEpoch = () => Adapter.displayEpoch(m, L);
     const loading = () => Adapter.loading(m, L);
+    // this week's static receipt (/r/<slug>-<yyyy>-w<ww>/), linked only when the build made one for a flagship 3× epoch
+    const receiptLink = () => {
+      const ep = actualEpoch();
+      if (!m.flagship || L !== 3 || !ep || !['RUNNING', 'SETTLED', 'VOIDED'].includes(ep.phase)) return '';
+      const wk = T.wkKey(ep.t0), id = m.slug + '-' + wk.toLowerCase();
+      return (SITE_CONFIG.receipts || []).includes(id) ? `<a class="ep-rcpt" href="/r/${id}/">${wk} receipt →</a>` : '';
+    };
+    const showReceipt = () => { const n = $('#ep-rcpt', root), h = receiptLink(); if (n && n.innerHTML !== h) n.innerHTML = h; };
     const panel = TxUI.panelMode(m, L);
     let side = panel === 'load' ? getSide() : null, amt = 50;
     const currentPool = () => Adapter.pool(loading());
@@ -568,7 +576,7 @@ PAGES.epoch = {
     root.innerHTML = `
     <section class="ep-top">
       <div class="ep-head">
-        <a class="ep-back" href="#epochs">← All epochs</a>
+        <div class="ep-nav"><a class="ep-back" href="#epochs">← All epochs</a><span id="ep-rcpt">${receiptLink()}</span></div>
         <div class="label">${Adapter.value(() => `${m.name} · ${m.kind}${m.idx0807 != null ? ' · oracle index ' + m.idx0807 : ''} · ${Adapter.pool(actualEpoch()).seeded ? 'HOUSE-SEEDED' : Adapter.phase(actualEpoch() || loading(), 'no epoch yet')}`)}</div>
         <h1 class="engr" id="ep-h">${m.label} <span id="ep-hl">at ${L}×</span></h1>
         <p id="ep-line"></p>
@@ -758,6 +766,7 @@ PAGES.epoch = {
       curve.pts = routes.concat(arch ? [arch] : []).map(r => ({ r, D: r.w.run.D, w: r.w.run.w })); curve.sel = pinned;
       $('#ep-line').textContent = lastLine(m, runs[runs.length - 1], L);
       $('#ep-hl').textContent = `at ${L}×`;
+      showReceipt();
     };
     renderRecord();
     // pin the week a link names (none: the last closed week). An older week widens the plate to hold its groove.
@@ -839,6 +848,7 @@ PAGES.epoch = {
       stampHead().forEach((v, i) => { const n = $(['#ep-st-l', '#ep-st-h', '#ep-st-p'][i], root); if (n.textContent !== v) n.textContent = v; });
       updateLiveRow();
       refreshPanel();
+      showReceipt();
     }));
 
     /* ---- live clock ---- */
