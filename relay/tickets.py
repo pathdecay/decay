@@ -63,28 +63,52 @@ def ticket_id(message, chain=99901):
 
 
 def ticket_status(elysium, ticket, since, end):
-    submit = elysium.read("eth_getTransactionReceipt", ticket)
-    created = bool(submit and int(submit["status"], 16) == 1)
-    failed = bool(submit and not created)
-    scheduled = []
-    for start in range(since, end + 1, 200):
-        entries = elysium.read("eth_getLogs", {
-            "fromBlock": hex(start), "toBlock": hex(min(end, start + 199)), "address": RETRYABLE,
-            "topics": [[topic(CREATED), topic(SCHEDULED)], ticket],
-        })
-        for entry in entries:
-            if entry["topics"][0].lower() == topic(CREATED):
-                created = True
-            else:
-                scheduled.append(entry["topics"][2])
-    if scheduled:
-        for tx in reversed(scheduled):
+    ticket = ticket.lower()
+    created_topic, scheduled_topic = topic(CREATED), topic(SCHEDULED)
+    receipts = {}
+
+    def receipt_at_end(tx):
+        tx = tx.lower()
+        if tx not in receipts:
             receipt = elysium.read("eth_getTransactionReceipt", tx)
-            if receipt is None:
-                return "executing"
-            if int(receipt["status"], 16) == 1:
-                return "executed"
-        return "reverted"
-    if failed:
+            block = receipt.get("blockNumber") if receipt else None
+            receipts[tx] = None if block is not None and int(block, 16) > end else receipt
+        return receipts[tx]
+
+    submit = receipt_at_end(ticket)
+    created = submit is not None and int(submit["status"], 16) == 1
+    failed = submit is not None and not created
+    scan_from = since
+    if created:
+        for entry in reversed(submit.get("logs", [])):
+            topics = entry.get("topics", [])
+            if (entry["address"].lower() == RETRYABLE and len(topics) >= 3
+                    and topics[0].lower() == scheduled_topic and topics[1].lower() == ticket):
+                receipt = receipt_at_end(topics[2])
+                if receipt is not None and int(receipt["status"], 16) == 1:
+                    return "executed"
+        if submit.get("blockNumber") is not None:
+            scan_from = max(since, int(submit["blockNumber"], 16))
+
+    scheduled = executing = False
+    for start in range(scan_from, end + 1, 2000):
+        entries = elysium.read("eth_getLogs", {
+            "fromBlock": hex(start), "toBlock": hex(min(end, start + 1999)), "address": RETRYABLE,
+            "topics": [[created_topic, scheduled_topic], ticket],
+        })
+        for entry in reversed(entries):
+            topics = entry["topics"]
+            if topics[0].lower() == created_topic:
+                created = True
+            elif topics[0].lower() == scheduled_topic and len(topics) >= 3:
+                scheduled = True
+                receipt = receipt_at_end(topics[2])
+                if receipt is None:
+                    executing = True
+                elif int(receipt["status"], 16) == 1:
+                    return "executed"
+    if executing:
+        return "executing"
+    if scheduled or failed:
         return "reverted"
     return "available" if created else "missing"

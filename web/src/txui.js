@@ -19,6 +19,11 @@ const TxUI = (() => {
   const me = () => (Wallet.account && typeof Me !== 'undefined' ? Me : null);
   const tokenWaiting = acct => acct?.decayLinked == null ? Adapter.tokenWaiting() : !acct.decayLinked;
   const firstMiss = (ep, now = Date.now()) => ep.stamps.findIndex((s, i) => !s && now > ep.t0 + i * DAY + 2 * HOUR);
+  // until the first account read lands, account values are unknown, not zero
+  const READING = 'Reading from Elysium…', READ_FAIL = 'Elysium did not answer. Trying again.';
+  const waitText = acct => acct.failed ? READ_FAIL : READING;
+  const units18 = raw => { const v = big(raw).toString().padStart(19, '0'), f = v.slice(-18).replace(/0+$/, ''); return v.slice(0, -18) + (f ? '.' + f : ''); };
+  const hhmm = t => { const d = new Date(t); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 
   /* ---------- transaction bars: a button, its sockets (approve → call), the wallet's status line ---------- */
   const TX = new Map(), RUN = new Map(), SCOPE = new Map(), LAST = new Map();
@@ -133,7 +138,6 @@ const TxUI = (() => {
     }
     return out;
   }
-  const claimLabel = c => c.kind === 'bond' ? `${dcy(c.raw)} $DECAY` : `${usd(c.raw)} USDC`;
 
   /* ---------- the account: menu button and the tag that hangs from it ---------- */
   let tagOpen = false;
@@ -146,7 +150,9 @@ const TxUI = (() => {
     for (const b of $$('#btn-connect, [data-connect]')) {
       if (!acct) { b.classList.remove('acct', 'wrong'); b.textContent = 'Connect'; b.onclick = () => Wallet.open(); continue; }
       b.classList.add('acct'); b.classList.toggle('wrong', Boolean(wrong));
-      b.innerHTML = `<i class="acct-pin"></i><span>${wrong ? 'Chain ' + esc(acct.chain) : esc(Wallet.short())}</span>${list.length ? `<em>${list.length}</em>` : ''}`;
+      // rewritten only when it changed: a read landing during a press must not swap the button's contents under it
+      const html = `<i class="acct-pin"></i><span>${wrong ? 'Chain ' + esc(acct.chain) : esc(Wallet.short())}</span>${list.length ? `<em>${list.length}</em>` : ''}`;
+      if (b.dataset.html !== html || !b.querySelector('.acct-pin')) { b.innerHTML = html; b.dataset.html = html; }
       b.onclick = event => { event.stopPropagation(); $('#menu-drawer').hidden = true; tagOpen = !tagOpen; drawTag(); };
     }
     const burger = $('#btn-burger');
@@ -155,6 +161,48 @@ const TxUI = (() => {
     if (cw) { if (acct) { cw.textContent = Wallet.short(); cw.onclick = event => { event.stopPropagation(); tagOpen = true; drawTag(); }; } else { cw.textContent = 'Connect wallet'; cw.onclick = () => Wallet.open(); } }
     if (!acct) tagOpen = false;
     drawTag();
+  }
+  /* ---------- the account's positions: slot, every loaded epoch and side, bonds; each with its own claim ---------- */
+  function phaseLine(ep, now = Date.now()) {
+    if (ep.phase === 'LOADING') return now < ep.t0 ? `loading · plays from ${T.dShort(ep.t0)} 00:00 UTC` : 'loading closed';
+    if (ep.phase === 'RUNNING') return `running · ${ep.stamps.filter(Boolean).length} / 8 stamps`;
+    if (ep.phase === 'SETTLED') return 'settled · DECAY weight ' + (Number(big(ep.wDecay)) / 1e16).toFixed(2) + '%';
+    if (ep.phase === 'VOIDED') return 'voided · every deposit comes back';
+    return 'unmatched · nothing played';
+  }
+  function positions(acct) {
+    if (!acct.ready) return acct.failed ? `<p class="acct-none heat">${READ_FAIL}</p>` : `<p class="acct-none acct-reading"><i class="acct-spin" aria-hidden="true"></i>${READING}</p>`;
+    const now = Date.now(), out = [];
+    const name = (ep, row) => esc(plateOf(row)?.label || Adapter.name(row?.index));
+    if (acct.slot > 0n) {
+      const locked = acct.unlock > now;
+      const act = locked ? '' : bar('acct:unlock', { label: 'Unlock', btn: 'tx-btn ghost', scope: 'acct', run: node => Wallet.slotAction('unlockSlot', units18(acct.slot), node) });
+      out.push(`<div class="acct-p"><a class="acct-pw" href="#token"><b>SLOT-30</b><span>registered</span><em>${locked ? `locked until ${T.dShort(acct.unlock)} ${hhmm(acct.unlock)} UTC` : 'free to unlock'}</em></a>
+        <dl class="acct-pn"><div><dt>$DECAY</dt><dd>${dcy(acct.slot)}</dd></div></dl>${act ? `<div class="acct-pa">${act}</div>` : ''}</div>`);
+    }
+    const items = (DATA.epochs.items || []).slice().sort((a, b) => b.t0 - a.t0 || b.epochId - a.epochId);
+    for (const ep of items) for (const side of [0, 1]) {
+      const p = acct.pos(ep.epochId, side); if (!p) continue;
+      const row = marketOf(ep), m = plateOf(row), id = ep.epochId, cls = SIDE_CLS[side], acts = [];
+      if (ep.phase === 'VOIDED') {
+        if (p.claimRefund > 0n) acts.push(bar(`acct:claimRefund:${id}:${side}`, { label: 'Claim refund ' + usd(p.claimRefund), btn: 'tx-btn ' + cls, scope: 'acct', run: node => Wallet.epochAction('claimRefund', id, side, node) }));
+      } else {
+        if (p.claimPayout > 0n) acts.push(bar(`acct:claimPayout:${id}:${side}`, { label: 'Claim payout ' + usd(p.claimPayout), btn: 'tx-btn ' + cls, scope: 'acct', run: node => Wallet.epochAction('claimPayout', id, side, node) }));
+        if (p.claimExcess > 0n) acts.push(bar(`acct:claimExcess:${id}:${side}`, { label: 'Claim ' + usd(p.claimExcess) + ' unmatched', btn: 'tx-btn ghost', scope: 'acct', run: node => Wallet.epochAction('claimExcess', id, side, node) }));
+      }
+      const done = ep.phase === 'SETTLED' && p.claimPayout === 0n ? ' · nothing to claim' : '';
+      out.push(`<div class="acct-p" data-ep="${id}"><a class="acct-pw" href="#epoch-${esc(m?.slug || '')}" data-t0="${ep.t0}"><b>${name(ep, row)} ${T.wk(ep.t0)}</b><span class="${cls}">${SIDES[side]}</span><em>${phaseLine(ep, now)}${done}</em></a>
+        <dl class="acct-pn"><div><dt>SLOT-30</dt><dd>${usd(p.pri)}</dd></div><div><dt>regular</dt><dd>${usd(p.reg)}</dd></div><div><dt>matched</dt><dd>${usd(p.matched)}</dd></div></dl>${acts.length ? `<div class="acct-pa">${acts.join('')}</div>` : ''}</div>`);
+    }
+    for (const [epochId, b] of acct.posted) {
+      const ep = items.find(e => e.epochId === epochId), row = ep && marketOf(ep); if (!row) continue;
+      const act = b.ready ? bar(`acct:claimBond:${epochId}`, { label: 'Claim bond', btn: 'tx-btn', scope: 'acct', run: node => Wallet.epochAction('claimBond', epochId, null, node) }) : '';
+      out.push(`<div class="acct-p"><a class="acct-pw" href="#token" data-bond="${row.index}:${row.leverage}"><b>${name(ep, row)} ${T.wk(ep.t0)}</b><span>bond</span><em>${b.ready ? 'single run ended · bond is back' : 'single run · comes back after ' + T.wk(ep.t0)}</em></a>
+        <dl class="acct-pn"><div><dt>$DECAY</dt><dd>${dcy(b.amount)}</dd></div></dl>${act ? `<div class="acct-pa">${act}</div>` : ''}</div>`);
+    }
+    const list = out.length ? `<div class="acct-pos">${out.join('')}</div>` : `<p class="acct-none">No positions yet. Register $DECAY or load a side on an epoch.</p>`;
+    const stale = acct.failed ? `<p class="acct-none acct-stale">Last read ${hhmm(acct.readAt)} UTC · the newest read failed</p>` : '';
+    return list + trailing('acct', list) + stale;
   }
   function drawTag() {
     let layer = $('#acct-layer');
@@ -165,25 +213,28 @@ const TxUI = (() => {
       layer.innerHTML = `<svg aria-hidden="true"><path class="tag-cord"/></svg><div class="tag acct-tag right" role="dialog" aria-label="Your account"><i class="tag-hole"></i><div class="tag-body"></div></div>`;
       document.body.append(layer);
     }
-    const wrong = acct.chain != null && acct.chain !== ELYSIUM_ID, list = claims();
+    const wrong = acct.chain != null && acct.chain !== ELYSIUM_ID;
     const unlock = acct.unlock > Date.now() ? `to ${T.dShort(acct.unlock)} ${String(new Date(acct.unlock).getUTCHours()).padStart(2, '0')}:00` : acct.slot > 0n ? 'free' : '';
     let body = `<div class="t-code">YOU · ${esc(Wallet.short())} · ${wrong ? 'CHAIN ' + esc(acct.chain) : 'ELYSIUM 99901'}</div>`;
     if (wrong) {
       body += `<div class="t-big heat">Not on Elysium</div><div class="t-sub">decay runs on Elysium 99901. Gas is paid in HYPE.</div>
         <div class="acct-sw"><button class="tx-btn" data-switch>Switch to Elysium</button><p class="tx-line mono" role="status"></p></div>`;
     } else {
-      body += `<div class="t-rows acct-bal"><span>USDC</span><b>${usd(acct.usdc)}</b><i></i><span>$DECAY</span><b>${dcy(acct.decay)}</b><i></i><span>Slot</span><b>${dcy(acct.slot)}</b><i>${unlock}</i></div>`;
+      const v = value => acct.ready ? `<b>${value}</b>` : '<b class="acct-wait">…</b>';
+      body += `<div class="t-rows acct-bal"><span>USDC</span>${v(usd(acct.usdc))}<i></i><span>$DECAY</span>${v(dcy(acct.decay))}<i></i><span>Slot</span>${v(dcy(acct.slot))}<i>${acct.ready ? unlock : ''}</i></div>`;
       if (!Adapter.deployed()) body += `<p class="acct-none">Contracts are not deployed.</p>`;
-      else body += `<div class="acct-h label">Waiting for you</div>` + (list.length ? `<div class="acct-list">${list.map((c, i) => {
-        const where = c.kind === 'bond' ? '#token' : '#epoch-' + (c.m?.slug || '');
-        return `<a class="acct-c" href="${where}" data-i="${i}"><b>${esc(c.m?.label || Adapter.name(c.row?.index))} ${T.wk(c.ep.t0)}</b><span>${c.kind}${c.side != null ? ' · ' + SIDES[c.side] : ''}</span><em class="mono">${claimLabel(c)}</em></a>`;
-      }).join('')}</div>` : `<p class="acct-none">Nothing is waiting.</p>`);
+      else body += `<div class="acct-h label">Your positions</div>` + positions(acct);
+      const lk = Adapter.links();
+      body += `<div class="ob-links mono acct-ob">${obLink(lk.bridge, 'Bridge')}<i>·</i>${obLink(lk.swapUsdc, 'Swap USDC')}${lk.swapDecay ? '<i>·</i>' + obLink(lk.swapDecay, 'Swap $DECAY') : ''}</div>`;
     }
-    const tag = $('.acct-tag', layer);
-    $('.tag-body', tag).innerHTML = body;
-    $$('.acct-c', tag).forEach(a => a.onclick = () => {
-      const c = list[+a.dataset.i];
-      try { sessionStorage.setItem(c.kind === 'bond' ? 'decay.bond' : 'decay.focus', c.kind === 'bond' ? c.row.index + ':' + c.row.leverage : String(c.ep.t0)); } catch (_) {}
+    const tag = $('.acct-tag', layer), holder = $('.tag-body', tag);
+    // rebuilt only when its markup changed, so a refresh never swaps a button under the pointer
+    if (holder._html !== body) { holder.innerHTML = body; holder._html = body; }
+    $$('.acct-pw', tag).forEach(a => a.onclick = () => {
+      try {
+        if (a.dataset.bond) sessionStorage.setItem('decay.bond', a.dataset.bond);
+        else if (a.dataset.t0) sessionStorage.setItem('decay.focus', a.dataset.t0);
+      } catch (_) {}
       tagOpen = false; drawTag();
       if (location.hash === a.getAttribute('href')) route();
     });
@@ -197,6 +248,8 @@ const TxUI = (() => {
     tag.style.width = w + 'px';
     const qx = r.left + r.width / 2, qy = r.bottom - 3;
     const x = clamp(qx + 14 - w, 16, innerWidth - w - 16), y = r.bottom + 30;
+    // a long list scrolls inside the tag; the tag never runs past the bottom of the window
+    tag.style.maxHeight = Math.max(180, innerHeight - y - 16) + 'px';
     tag.style.transform = `translate(${x}px,${y}px) rotate(1deg)`;
     const hx = x + w - 14, hy = y + 14;
     $('.tag-cord', layer).setAttribute('d', `M${qx},${qy} Q${(qx + hx) / 2 + 8},${(qy + hy) / 2} ${hx},${hy}`);
@@ -254,7 +307,7 @@ const TxUI = (() => {
         const b = go(), side = o.side(), amt = o.amt(), ep = o.loading() || lastLoad, prio = $('#ep-prio', root);
         let box = $('.ep-keybox', root);
         if (!me()) {
-          box?.remove(); prio.hidden = false; $('.ep-mine', root)?.remove();
+          box?.remove(); prio.hidden = false; $('.ep-mine', root)?.remove(); $('#ep-ob', root)?.classList.remove('is-short');
           detach(b, side ? 'Connect to load ' + SIDES[side === 'decay' ? 0 : 1] : 'Connect to load', () => Wallet.open());
           return;
         }
@@ -268,10 +321,10 @@ const TxUI = (() => {
         prio.hidden = true;
         if (!box) { box = el('div', 'ep-prio ep-keybox'); prio.after(box); }
         const up = ep && ok ? pos.map((p, i) => p && p.reg > 0n ? i : -1).filter(i => i >= 0) : [];
-        const html = `<button class="tk-key ep-key${on ? ' on' : ''}${ok ? '' : ' locked'}" aria-pressed="${on}"${ok ? '' : ' disabled'}><i class="tk-knob"><i></i></i><span><b>Fill first · SLOT-30</b><em${acct.slot === 0n ? ' class="none"' : ''}>${tokenWaiting(acct) ? TOKEN_WAIT : ok ? dcy(acct.slot) + ' $DECAY registered' : acct.slot === 0n ? 'No $DECAY registered' : dcy(acct.slot) + ' of ' + dcy(th) + ' $DECAY registered'}</em></span></button>
+        const html = `<button class="tk-key ep-key${on ? ' on' : ''}${ok ? '' : ' locked'}" aria-pressed="${on}"${ok ? '' : ' disabled'}><i class="tk-knob"><i></i></i><span><b>Fill first · SLOT-30</b><em${acct.slot === 0n ? ' class="none"' : ''}>${tokenWaiting(acct) ? TOKEN_WAIT : !acct.ready ? waitText(acct) : ok ? dcy(acct.slot) + ' $DECAY registered' : acct.slot === 0n ? 'No $DECAY registered' : dcy(acct.slot) + ' of ' + dcy(th) + ' $DECAY registered'}</em></span></button>
           <span class="ep-ks">${prio.innerHTML}</span>
           ${on && ep ? `<span class="ep-lock mono">Loading with it locks your registered $DECAY until ${T.dShort(ep.t0)} 00:00 UTC.</span>` : ''}
-          ${ok ? '' : `<a class="ep-reg" href="#token">Register $DECAY →</a>`}
+          ${ok || !acct.ready ? '' : `<a class="ep-reg" href="#token">Register $DECAY →</a>${Adapter.links().swapDecay ? `<span class="ob-links mono">${obLink(Adapter.links().swapDecay, 'Swap $DECAY')}</span>` : ''}`}
           ${up.map(i => `<span class="ep-up"><span>Your ${usd(pos[i].reg)} on ${SIDES[i]} loads without SLOT-30.</span>${bar('up:' + m.slug + ':' + L() + ':' + i, { label: 'Move it into SLOT-30', btn: 'tx-btn ghost', scope: 'key:' + m.slug, run: node => Wallet.epochAction('upgradeToPriority', ep.epochId, i, node) })}</span>`).join('')}`;
         const after = trailing('key:' + m.slug, html), full = html + (after ? `<span class="ep-up">${after}</span>` : '');
         if (box._html !== full) { box.innerHTML = full; box._html = full; }
@@ -279,6 +332,8 @@ const TxUI = (() => {
         // the load button
         const amount = $('#ep-amt', root)?.value ?? String(amt);
         const raw = BigInt(Math.round(Math.max(0, amt) * 1e6));
+        // short of USDC for this amount: the line under the button says where Elysium USDC comes from
+        $('#ep-ob', root)?.classList.toggle('is-short', Boolean(acct.ready && raw > 0n && acct.usdc < raw));
         const steps = acct.allow.usdc < raw ? ['approve USDC', 'deposit'] : ['deposit'];
         attach(b, panelId(), {
           label: s == null ? 'Pick a side' : `Load ${SIDES[s]} · ${F.usd(amt)} USDC${on ? ' · SLOT-30' : ''}`,
@@ -295,14 +350,15 @@ const TxUI = (() => {
         const b = go(), dl = $('.ep-bondout', root), rows = dl ? $$(':scope > div', dl) : [];
         let pick = $('.ep-perm', root);
         if (!me()) {
-          pick?.remove(); rows.forEach(r => { r.hidden = false; }); $('.ep-yours', dl || root)?.remove();
+          pick?.remove(); rows.forEach(r => { r.hidden = false; }); $('.ep-yours', dl || root)?.remove(); $('#ep-ob', root)?.classList.remove('is-short');
           const st = dl && $('dd[data-v]', dl); if (st) { st.textContent = st.dataset.v; delete st.dataset.v; }
           const waiting = Adapter.tokenWaiting();
           detach(b, waiting ? TOKEN_WAIT : 'Connect to open', waiting ? null : () => Wallet.open());
           b.disabled = waiting;
           return;
         }
-        const acct = me(), idx = Adapter.index(m), verified = acct.verified(idx), bond = bondRaw(), short = acct.decay < bond;
+        const acct = me(), idx = Adapter.index(m), verified = acct.verified(idx), bond = bondRaw(), short = acct.ready && acct.decay < bond;
+        $('#ep-ob', root)?.classList.toggle('is-short', Boolean(short));
         const vmark = verified == null ? '' : ` · <span class="${verified ? '' : 'heat'}">${verified ? 'verified' : 'not verified'}</span>`;
         // single run or permanent: the same fork the $DECAY bond line draws
         if (rows[1]) rows[1].hidden = true; if (rows[2]) rows[2].hidden = true;
@@ -314,9 +370,9 @@ const TxUI = (() => {
         if (st) { if (!st.dataset.v) st.dataset.v = st.textContent; st.innerHTML = Adapter.deployed() ? esc(st.dataset.v) + vmark : esc(st.dataset.v); }
         let yours = $('.ep-yours', dl);
         if (!yours) { yours = el('div', 'ep-yours'); dl.append(yours); }
-        yours.innerHTML = `<dt>Your $DECAY</dt><dd class="mono${short ? ' heat' : ''}">${dcy(acct.decay)}</dd>`;
+        yours.innerHTML = `<dt>Your $DECAY</dt><dd class="mono${short ? ' heat' : ''}${acct.ready ? '' : ' acct-wait'}">${acct.ready ? dcy(acct.decay) : '…'}</dd>`;
         $('#ep-code', root).innerHTML = `<span class="k">createMarket</span>(${esc(m.name)}, ${L()}, ${perm})\n<span class="c">bond</span>  ${dcy(bond)} $DECAY · ${perm ? 'burned' : 'returned'}\n<span class="c">epoch</span> ${T.dShort(Adapter.nextT0())} 00:00 UTC → ${T.dShort(Adapter.nextT0() + 7 * DAY)} 00:00 UTC`;
-        const note = !Adapter.deployed() ? 'Contracts are not deployed.' : tokenWaiting(acct) ? TOKEN_WAIT : verified === false ? 'Oracle index is not verified.' : short ? 'Insufficient token balance.' : '';
+        const note = !Adapter.deployed() ? 'Contracts are not deployed.' : tokenWaiting(acct) ? TOKEN_WAIT : !acct.ready ? waitText(acct) : verified === false ? 'Oracle index is not verified.' : short ? 'Insufficient token balance.' : '';
         attach(b, panelId(), {
           label: perm ? `List ${m.label} at ${L()}× · permanent` : `Open ${m.label} at ${L()}× · one run`,
           disabled: Boolean(note) || verified !== true, note, steps: acct.allow.decay < bond ? ['approve $DECAY', 'createMarket'] : ['createMarket'],
@@ -434,6 +490,13 @@ const TxUI = (() => {
         let row = $('.tk-yours', plate);
         const acct = me();
         if (!acct) { row?.remove(); rig.classList.remove('has-yours'); rig.style.removeProperty('--yh'); return; }
+        if (!acct.ready) {
+          if (!row) { row = el('div', 'tk-id-row tk-yours'); $('.tk-id-rows', plate).append(row); }
+          const wait = `<b class="mono acct-wait">…</b><div class="tk-yd"><span>${waitText(acct)}</span></div>`;
+          if (row._html !== wait) { row.innerHTML = wait; row._html = wait; }
+          rig.classList.add('has-yours'); rig.style.setProperty('--yh', (row.offsetHeight + 10) + 'px');
+          return;
+        }
         const th = holdRaw(), ok = acct.slot >= th, locked = acct.unlock > Date.now(), top = Math.max(u18(th), u18(acct.slot), 1);
         const fill = u18(acct.slot) / top, mark = u18(th) / top;
         const field = $('#tk-yamt', plate), keep = field?.value, focused = document.activeElement === field;
@@ -447,7 +510,7 @@ const TxUI = (() => {
         const unl = parts('unlockSlot', { label: 'Unlock', btn: 'tx-btn ghost', disabled: locked || acct.slot === 0n, run: node => Wallet.slotAction('unlockSlot', $('#tk-yamt', root).value.replace(/,/g, ''), node) });
         const html = `<b class="mono">${dcy(acct.slot)}</b>
           <div class="tk-yd">
-            <span>Yours. ${ok ? `Clears the ${dcy(th)} line.` : `${dcy(th - acct.slot)} short of the ${dcy(th)} line.`} ${locked ? `Locked until ${T.dShort(acct.unlock)} 00:00 UTC.` : acct.slot > 0n ? 'Free to unlock.' : ''}</span>
+            <span>Yours. ${ok ? `Clears the ${dcy(th)} line.` : `${dcy(th - acct.slot)} short of the ${dcy(th)} line.`} ${locked ? `Locked until ${T.dShort(acct.unlock)} 00:00 UTC.` : acct.slot > 0n ? 'Free to unlock.' : ''}${acct.slot + acct.decay < th && Adapter.links().swapDecay ? ` <span class="ob-links ob-in mono">${obLink(Adapter.links().swapDecay, 'Swap $DECAY')}</span>` : ''}</span>
             <i class="tk-ybar" aria-hidden="true" style="--mark:${(mark * 100).toFixed(2)}%"><i style="width:${(fill * 100).toFixed(1)}%"></i></i>
             <div class="tk-yact"><div class="ep-in tk-yin"><input id="tk-yamt" inputmode="decimal" autocomplete="off" aria-label="Amount of $DECAY" value="${deflt}"><span>$DECAY</span></div>${reg.btn}${unl.btn}</div>
             <div class="tk-ymeta">${reg.meta}${unl.meta}</div>
@@ -524,14 +587,16 @@ const TxUI = (() => {
           cell.onclick = event => { if (event.target.closest('[data-tx]')) return; perm = i === 1; setBench(); };
           cell.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); perm = i === 1; setBench(); } };
         });
-        const verified = acct.verified(idx), short = acct.decay < bond;
-        const note = !Adapter.deployed() ? 'Contracts are not deployed.' : tokenWaiting(acct) ? TOKEN_WAIT : verified === false ? 'Oracle index is not verified.' : short ? 'Insufficient token balance.' : '';
+        const verified = acct.verified(idx), short = acct.ready && acct.decay < bond;
+        const note = !Adapter.deployed() ? 'Contracts are not deployed.' : tokenWaiting(acct) ? TOKEN_WAIT : !acct.ready ? waitText(acct) : verified === false ? 'Oracle index is not verified.' : short ? 'Insufficient token balance.' : '';
         if (!mine && steps[0]) $(':scope > b', steps[0]).textContent = `createMarket(${idx}, ${L}, ${perm})`;
         attach(post, 'post:' + idx + ':' + L, {
           label: perm ? `Burn ${dcy(bond)} $DECAY · permanent` : `Post ${dcy(bond)} $DECAY · one run`,
           disabled: Boolean(note) || verified !== true, note, scope: 'bond:' + idx + ':' + L, steps: acct.allow.decay < bond ? ['approve $DECAY', 'createMarket'] : ['createMarket'],
           run: node => Wallet.createMarket(idx, L, perm, node),
         });
+        // not enough $DECAY for the bond: the status line points to the pair
+        if (short && Adapter.links().swapDecay) post.nextElementSibling?.insertAdjacentHTML('beforeend', `<p class="ob-links ob-in mono">${obLink(Adapter.links().swapDecay, 'Swap $DECAY')}</p>`);
         post.classList.toggle('burn', perm);
       },
       destroy() { off.forEach(f => f()); },

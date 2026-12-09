@@ -50,13 +50,27 @@ button.is-busy[data-tx]::after { content: ""; position: absolute; top: 0; bottom
 .acct-bal { grid-template-columns: auto 1fr auto; margin-top: 8px; }
 .acct-bal i { color: var(--ink-3); }
 .acct-h { margin: 12px 0 6px; font-size: 10.5px; }
-.acct-list { display: grid; gap: 4px; }
-.acct-c { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "w v" "k v"; gap: 1px 10px; align-items: center; padding: 7px 9px; border-radius: 5px; background: rgba(0,0,0,.28); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); text-decoration: none; transition: background .2s; }
-.acct-c:hover { background: rgba(0,0,0,.45); }
-.acct-c b { grid-area: w; font: 600 14px/1.1 var(--f-display); color: var(--ink); }
-.acct-c span { grid-area: k; font: 500 10.5px/1.2 var(--f-mono); color: var(--ink-3); }
-.acct-c em { grid-area: v; font-style: normal; font-size: 13px; color: var(--ink); white-space: nowrap; }
+/* the account's positions: one recessed well per slot, epoch side or bond, its claim under it */
+.acct-tag { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #4a535c transparent; }
+.acct-pos { display: grid; gap: 5px; }
+.acct-p { display: grid; gap: 7px; padding: 8px 9px 9px; border-radius: 5px; background: rgba(0,0,0,.28); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }
+.acct-pw { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "w s" "k k"; gap: 6px 10px; align-items: baseline; text-decoration: none; }
+.acct-pw b { grid-area: w; font: 600 14px/1.1 var(--f-display); color: var(--ink); transition: color .2s; }
+.acct-pw:hover b { color: #fff; }
+.acct-pw span { grid-area: s; font: 600 10.5px/1 var(--f-label); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
+.acct-pw span.decay { color: var(--heat-2); } .acct-pw span.trend { color: var(--cool-2); }
+.acct-pw em { grid-area: k; font: 500 10.5px/1.3 var(--f-mono); font-style: normal; color: var(--ink-3); }
+.acct-pn { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; margin: 0; }
+.acct-pn dt { font: 500 9.5px/1.3 var(--f-mono); color: var(--ink-3); }
+.acct-pn dd { margin: 0; font: 400 12.5px/1.3 var(--f-mono); color: var(--ink); white-space: nowrap; }
+.acct-pa { display: grid; gap: 6px; } .acct-pa .tx { justify-items: stretch; } .acct-pa .tx-btn { width: 100%; }
 .acct-none { margin: 8px 0 0; font: 500 11.5px/1.4 var(--f-mono); color: var(--ink-3); }
+.acct-none.heat, .acct-stale { color: var(--heat-2); }
+/* reading: the value is not known yet, so the place says so instead of showing a zero */
+.acct-wait, .t-rows b.acct-wait, .tk-yours b.acct-wait, dd.acct-wait { color: var(--ink-3); }
+.acct-reading { display: flex; align-items: center; gap: 8px; }
+.acct-spin { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid rgba(240,244,248,.18); border-top-color: rgba(240,244,248,.85); animation: tx-spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .acct-spin { animation: none; } }
 .acct-sw { display: grid; gap: 6px; justify-items: start; margin-top: 10px; }
 .acct-sw .tx-line { text-align: left; color: var(--ink-2); }
 .t-big.heat { color: var(--heat-2); }
@@ -161,3 +175,18 @@ button.is-busy[data-tx]::after { content: ""; position: absolute; top: 0; bottom
   .ep-perm { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .tx-steps li[data-s=on] > i::after { animation: none; } }
+
+/* onboarding: one mono line in the footer's external-link style; short of funds, it takes the DECAY tone */
+.ob-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--ink-3); letter-spacing: 0; text-transform: none; }
+.ob-links i { font-style: normal; color: var(--ink-4); }
+.ob-links a { font: inherit; letter-spacing: 0; text-transform: none; white-space: nowrap; color: var(--ink-2); text-decoration: underline; text-decoration-color: rgba(170,179,188,.4); text-underline-offset: 3px; }
+.ob-links a:hover { color: var(--ink); text-decoration-color: currentColor; }
+.ob-links.is-short { color: var(--heat-2); padding-left: 9px; box-shadow: inset 2px 0 0 var(--heat-2); }
+.ob-links.is-short a { color: var(--heat-3); text-decoration-color: rgba(255,138,76,.55); }
+.ob-in { display: inline-flex; margin-left: 4px; font-size: 11.5px; }
+p.ob-in { display: flex; margin: 2px 0 0; justify-content: center; }
+.usd-est { font-family: var(--f-mono); font-weight: 400; color: var(--ink-3); letter-spacing: 0; text-transform: none; }
+.usd-est:empty { display: none; }
+.ob-br { flex-basis: 100%; height: 0; }
+.acct-ob { margin-top: 12px; padding-top: 9px; border-top: 1px solid rgba(255,255,255,.08); box-shadow: 0 -1px 0 rgba(0,0,0,.45); font-size: 11px; }
+.ep-keybox .ob-links { font-size: 11px; }

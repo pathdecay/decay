@@ -169,7 +169,8 @@ const Wallet = {
         await this.receipt(hash);
       } });
       this.status('Transaction included.', node);
-      await Adapter.refresh();
+      // the transaction is on chain; a failed page read afterwards must not report it as failed
+      await Adapter.refresh().catch(() => {});
       return true;
     } catch (error) {
       this.status(walletError(error), node);
@@ -180,7 +181,8 @@ const Wallet = {
   },
   async receipt(hash) {
     for (let attempt = 0; attempt < 120; attempt++) {
-      const receipt = await Adapter.rpc('eth_getTransactionReceipt', [hash]);
+      // a rate-limited or timed-out read says nothing about the transaction: keep waiting for its receipt
+      const receipt = await Adapter.rpc('eth_getTransactionReceipt', [hash]).catch(() => null);
       if (receipt) {
         if (BigInt(receipt.status) !== 1n) throw new Error('Transaction reverted.');
         return;
@@ -238,7 +240,10 @@ const Wallet = {
   },
   async bondAvailable(ep, market, now) {
     if (!market || market.permanent) return 0n;
-    const state = await Adapter.call(Adapter.vault(), 'epochs', [ep.epochId], 13);
+    return this.bondFrom(ep, await Adapter.call(Adapter.vault(), 'epochs', [ep.epochId], 13), now);
+  },
+  // DecayVault.epochs(): word 11 is the bond, word 12 whether it was taken back; it comes back once the run has ended
+  bondFrom(ep, state, now) {
     const ended = ep.phase === 'SETTLED' || ep.phase === 'VOIDED' || (now >= ep.t0 && BigInt(ep.matched) === 0n);
     return ended && !state[12] ? state[11] : 0n;
   },

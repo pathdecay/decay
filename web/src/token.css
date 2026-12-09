@@ -178,3 +178,35 @@
   .tk-mk b { font-size: 13.5px; white-space: nowrap; } .tk-mk span { font-size: 9.5px; }
   .tk-lev button span { font-size: 9.5px; letter-spacing: 0; }
 }
+
+/* dollars under each $DECAY figure, and one onboarding line under the rows */
+.tk-id-row span .usd-est { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.35; }
+.tk-ob { grid-column: 2; }
+.tk-ob .ob-narrow { display: none; }
+@media (max-width: 900px) { .tk-ob { grid-column: auto; justify-content: center; } }
+@media (max-width: 640px) { .tk-id-row span .usd-est { font-size: 10.5px; } .tk-ob { font-size: 11px; } .tk-ob .ob-wide { display: none; } .tk-ob .ob-narrow { display: block; } }
+
+/* the official asset plate: the token DecayVault links and its official pool, bolted above the frame */
+.tk-asset { padding-top: 22px; }
+.tk-as-plate { position: relative; display: grid; grid-template-columns: minmax(0, 42ch) minmax(0, 1fr); gap: 12px 40px; align-items: end; padding: 16px 32px 14px 34px; border-radius: 10px;
+  background: linear-gradient(172deg, rgba(46,52,58,.92) 0%, rgba(32,37,42,.95) 55%, rgba(24,28,32,.96) 100%); border: 1px solid #434b53;
+  box-shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 -1px 0 rgba(0,0,0,.6) inset, 0 14px 32px rgba(0,0,0,.42); }
+.tk-as-plate::before { content: ""; position: absolute; inset: 6px; border-radius: 6px; border: 1px solid rgba(0,0,0,.42); box-shadow: 0 1px 0 rgba(255,255,255,.05); pointer-events: none; }
+.tk-as-top { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; }
+.tk-as-chain { display: inline-flex; align-items: baseline; gap: 8px; } .tk-as-chain b { font: 500 14px/1 var(--f-body); color: var(--ink); }
+.tk-as-links { margin-left: auto; font-size: 12px; }
+.tk-as-v { display: grid; gap: 7px; min-width: 0; }
+.tk-as-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tk-as-v code { display: block; font-size: 13.5px; line-height: 1.35; color: var(--ink); letter-spacing: .01em; overflow-wrap: anywhere; user-select: all; }
+.tk-as-note { grid-column: 1 / -1; margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+.tk-as-note .mono { color: var(--ink-2); font-size: 12.5px; }
+.tk-cp { display: inline-grid; place-items: center; height: 26px; padding: 0 10px; border-radius: 5px; border: 1px solid #4a535c; background: linear-gradient(180deg, #2f363c, #1b1f23);
+  color: var(--ink-2); font: 600 10.5px/1 var(--f-label); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(255,255,255,.1) inset, 0 2px 6px rgba(0,0,0,.4); transition: border-color .2s, color .2s; }
+.tk-cp:hover { border-color: #6b747d; color: var(--ink); }
+.tk-cp > span { grid-area: 1 / 1; }
+.tk-cp > span + span, .tk-cp.ok > span { visibility: hidden; }
+.tk-cp.ok > span + span { visibility: visible; }
+.tk-cp.ok { color: var(--ink); border-color: #7d8790; }
+@media (max-width: 900px) { .tk-as-plate { grid-template-columns: minmax(0, 1fr); gap: 12px; } .tk-as-links { margin-left: 0; flex-basis: 100%; } }
+@media (max-width: 640px) { .tk-asset { padding-top: 14px; } .tk-as-plate { padding: 20px 22px 22px 24px; } .tk-as-v code { font-size: 11.5px; } .tk-as-note { font-size: 12.5px; } }

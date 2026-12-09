@@ -370,7 +370,7 @@ class Relay:
         self.maintain(epochs, self.e.head())
 
 
-def cli():
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     plan = sub.add_parser("plan", help="price a stamp relay and print it; nothing is sent")
@@ -435,4 +435,4 @@ def cli():
 
 
 if __name__ == "__main__":
-    raise SystemExit(cli())
+    raise SystemExit(main())

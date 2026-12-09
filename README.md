@@ -19,8 +19,12 @@
   <a href="https://pathdecay.org/#epochs">Epochs</a> ·
   <a href="https://pathdecay.org/#record">Record</a> ·
   <a href="https://pathdecay.org/#docs">Docs · DCY-1</a> ·
-  <a href="#verify-the-bytes">Verify the bytes</a>
+  <a href="#verify-the-bytes">Verify the bytes</a> ·
+  <a href="SECURITY.md">Security</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
+
+<!-- mcp-name: org.pathdecay/decay -->
 
 decay is a weekly contract on Elysium that pays on how a price got where it went.
 
@@ -48,6 +52,8 @@ cast call 0x32bea2c906554518c86583901812cfac72b6e9cf 'epochView(uint256)((uint25
 | `DecayVault` | Elysium 99901 | `0x8ba1ab5c86aa160d24e2bd9400a001c6b6700903` | [`DecayVault.sol`](contracts/src/DecayVault.sol) |
 | `DecayLens` | Elysium 99901 | `0x32bea2c906554518c86583901812cfac72b6e9cf` | [`DecayLens.sol`](contracts/src/DecayLens.sol) |
 | `$DECAY` | Elysium 99901 | `0xe0dd37c58bcc44ea9d61ce4428de8caec06615ba` | [Elysium explorer](https://elysium.kinetiq.xyz/explorer/address/0xe0dd37c58bcc44ea9d61ce4428de8caec06615ba) · [Link transaction](https://elysium.kinetiq.xyz/explorer/tx/0x5eedb55849dff1dcb77f9e058a839cc6939a4611bdfa0a374d6c6a49318af81e) |
+
+Official Uniswap v4 DECAY/HYPE pool on Elysium is `0xc54aff1266fab9452b665919fff8230b8eca8632bb82d2dd91b1ec84a08aab7b`. Check the token address and pool ID before trading. [Verify the deployment](SECURITY.md).
 
 Deployed in HyperEVM block `52928621` and Elysium block `16388467`. The contracts also talk to addresses that are already there:
 
@@ -244,7 +250,14 @@ The relay reads over IPv4 and sends a User-Agent header to Elysium's public RPC,
 | `relay_plan` | `sender`, needed once the contracts are deployed; `indices`, optional | The indexes due now, Elysium gas limit, fee and the HYPE to send. Nothing is sent |
 | `build_tx` | `action`, `params` | `chainId`, `to`, `data`, `value` for one of 16 actions, from `approve` and `deposit` to `stampBatch` and `verifyIndex` |
 
-Before the contracts are deployed, the chain tools answer `{"status": "not deployed"}`. Add the server to any MCP client that runs stdio servers, for example Claude Code's `.mcp.json` or Claude Desktop's `claude_desktop_config.json`:
+Install from the repository root with Python 3.11 or newer. Keep `curl` and Foundry's `cast` on `PATH` for chain reads. Set `DECAY_VAULT=0x8ba1ab5c86aa160d24e2bd9400a001c6b6700903`, `DECAY_LENS=0x32bea2c906554518c86583901812cfac72b6e9cf`, and `DECAY_RELAY=0x8ba1ab5c86aa160d24e2bd9400a001c6b6700903` in your MCP client's environment to enable the deployed contract tools.
+
+```sh
+pip install .
+decay-mcp
+```
+
+When the three contract addresses are unset, the deployed contract tools answer `{"status": "not deployed"}`. To run directly from source, configure a stdio client such as Claude Code or Claude Desktop with:
 
 ```json
 {

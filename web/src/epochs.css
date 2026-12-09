@@ -280,3 +280,16 @@
   .ep-hs li i { display: block; }
   .ep-load { padding: 16px; }
 }
+
+/* the running week at the live mark: unsettled, in the same rows */
+.eps-live dt { color: var(--ink-3); white-space: normal !important; max-width: 88px; }
+.eps-dl dd.eps-live-est { display: grid; gap: 3px; font-size: 12px; } .eps-live-est > i { display: none; }
+.ep-live .ep-hd > span { display: block; font-size: 11.5px; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.ep-hp-est .mono { white-space: normal; line-height: 1.45; }
+.ep-hd-sub { display: block; margin-top: 3px; font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+.ep-rail li.est em { color: var(--ink); } .ep-rail li.est small { font-size: 10px; white-space: nowrap; }
+@media (max-width: 640px) { .eps-live-est { font-size: 11px; } }
+.ep-load > .ob-links { justify-self: center; justify-content: center; text-align: center; }
+.eps-bond .ob-links { margin-top: -4px; }
+/* a linked week older than the record, listed under it and set apart */
+.ep-hrow.ep-arch { margin-top: 18px; }

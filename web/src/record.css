@@ -244,3 +244,79 @@
   .ri-eq .pool span { grid-column: 1 / -1; }
   .ri-sheet { padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
+
+/* ---------- linked weeks: the featured pair, two weeks side by side, the address ---------- */
+/* the featured pair: one machined key under the head */
+.rec-pair { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 24px; padding: 10px 16px 10px 14px; border-radius: 8px; text-decoration: none; color: var(--ink);
+  border: 1px solid #4a525a; background: linear-gradient(180deg, #353c43 0%, #23292e 60%, #1d2226 100%); box-shadow: 0 1px 0 rgba(255,255,255,.14) inset, 0 -2px 0 rgba(0,0,0,.35) inset, 0 6px 16px rgba(0,0,0,.45); transition: border-color .2s, filter .2s; }
+.rec-pair:hover { border-color: #6b747d; filter: brightness(1.07); }
+.rec-pair .label { font-size: 10.5px; padding-right: 12px; box-shadow: 1px 0 0 rgba(255,255,255,.12); }
+.rec-pair .mono { font-size: 13px; color: var(--ink); white-space: nowrap; }
+.rec-pair i { font-style: normal; color: var(--ink-3); }
+.rec-pair b { font-weight: 400; }
+/* the inspection's tools: compare, swap, copy the address */
+.ri-tools { display: flex; gap: 6px; }
+.ri-tb { display: inline-grid; place-items: center; height: 36px; padding: 0 12px; border-radius: 6px; border: 1px solid #4a535c; background: linear-gradient(180deg, #2f363c, #1b1f23); color: var(--ink-2);
+  font: 600 11.5px/1 var(--f-label); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 1px 0 rgba(255,255,255,.1) inset, 0 3px 8px rgba(0,0,0,.4); transition: border-color .2s, color .2s; }
+.ri-tb:hover { border-color: #6b747d; color: var(--ink); }
+.ri-tb[hidden] { display: none; }
+/* two labels in one cell: the button keeps the width of the longer one when its label changes */
+.ri-two > span { grid-area: 1 / 1; }
+.ri-two > span + span, .ri-two.alt > span, .ri-two.ok > span { visibility: hidden; }
+.ri-two.alt > span + span, .ri-two.ok > span + span { visibility: visible; }
+.ri-tb.ok { color: var(--ink); border-color: #7d8790; }
+/* A and B: A cut solid like the bright route, B outlined like the second one */
+.ri-ab-k { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 3px; font: 600 10.5px/1 var(--f-mono); letter-spacing: 0; vertical-align: middle;
+  color: #101315; background: linear-gradient(180deg, #f1f4f6, #b8c0c8); }
+.ri-ab-k.kB { color: var(--ink); background: #15191c; box-shadow: inset 0 0 0 1px #8a939c; }
+.ri-tw { display: inline-flex; align-items: center; gap: 7px; }
+.ri-weeks button .ri-ab-k { min-width: 13px; height: 13px; margin-right: 4px; font-size: 9px; }
+.ri-weeks button span { white-space: nowrap; }
+/* while comparing the row carries two more tools; the key hint gives them its place */
+.ri-c .ri-act > .mono { display: none; }
+.ri-weeks button.on2 { border-color: #5d666f; border-style: dashed; background: rgba(255,255,255,.03); }
+.ri-weeks button.on2 span { color: var(--ink); }
+.ri-wgap { flex: none; width: 1px; height: 26px; margin: 0 8px; background: rgba(255,255,255,.12); box-shadow: 1px 0 0 rgba(0,0,0,.6); }
+/* the header while comparing: how close the closes were, how far apart the splits */
+.ri-c .ri-res { flex-wrap: wrap; }
+.ri-cres { display: grid; gap: 7px; }
+.ri-cres > div { display: grid; grid-template-columns: 96px auto minmax(0, auto); gap: 4px 12px; align-items: baseline; }
+.ri-cres .label { font-size: 10.5px; }
+.ri-cres b { font-weight: 400; font-size: 20px; color: var(--ink); white-space: nowrap; }
+.ri-cres em { font-style: normal; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+.ri-ab { display: none; }
+.ri-nar .ri-ab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; flex: 1 1 100%; }
+.ri-abc { display: grid; gap: 6px; min-width: 0; padding: 8px 9px; border-radius: 8px; border: 1px solid var(--edge); background: rgba(0,0,0,.22); }
+.ri-abh { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; font: 400 12px/1.2 var(--f-mono); color: var(--ink-2); }
+.ri-abh em { font-style: normal; }
+.ri-abp { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 6px; font-size: 10.5px; }
+/* one day of both weeks */
+/* the readout keeps the table's height before a day is picked, so the plate beside it never resizes */
+.ri-day { margin-top: 6px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.05); min-height: 116px; }
+.ri-dh { display: block; font: 400 11px/1.4 var(--f-mono); color: var(--ink-3); }
+.ri-dtab { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ri-dtab th { font: 400 10px/1.2 var(--f-mono); color: var(--ink-3); text-align: right; padding: 2px 5px 5px; white-space: nowrap; }
+.ri-dtab th:first-child { color: var(--ink); }
+.ri-dtab td { text-align: right; padding: 3px 5px; white-space: nowrap; color: var(--ink-2); }
+.ri-dtab th:nth-child(-n+2), .ri-dtab td:nth-child(-n+2) { text-align: left; }
+.ri-dtab td.decay { color: #ff9a62; } .ri-dtab td.trend { color: #9cbcff; }
+.ri-dd { display: flex; justify-content: space-between; gap: 10px; margin-top: 4px; padding: 5px 7px; border-radius: 6px; background: rgba(0,0,0,.28); font-size: 11.5px; color: var(--ink-3); }
+.ri-dd b { font-weight: 400; color: var(--ink); }
+.ri-tab2 th:nth-child(2), .ri-tab2 td:nth-child(2) { text-align: right; }
+.ri-tab2 tbody tr { cursor: pointer; }
+.ri-eq2 span i { font-style: normal; }
+@media (max-width: 760px) {
+  .ri-act { flex-wrap: wrap; gap: 8px; }
+  .ri-tools { flex: 1 1 100%; } .ri-tb { flex: 1; padding: 0 8px; }
+  .ri-go { flex: 1 1 100%; }
+  .ri-cres > div { grid-template-columns: 86px auto minmax(0, 1fr); }
+  .ri-cres b { font-size: 17px; }
+  .ri-cres em { white-space: normal; }
+  .rec-pair { gap: 6px 10px; padding: 10px 12px; }
+  .rec-pair .mono { font-size: 12.5px; }
+}
+@media (min-width: 981px) {
+  /* while comparing, the plate keeps one screen's height instead of following the taller side column, so both route ends stay in view */
+  .ri-c .ri-body { align-items: start; }
+  .ri-c .ri-plate { height: clamp(460px, calc(100vh - 220px), 760px); }
+}

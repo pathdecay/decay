@@ -26,6 +26,16 @@ function notchStrip(runs, cls = '') {
   return `<div class="ep-notch ${cls}" role="img" aria-label="${runs.length} weeks: notches below went to DECAY, notches above went to TREND">${runs.map(w => { const s = sideOf(w.run.D), h = Math.max(0.1, Math.abs(w.run.w - 0.5) * 2); return `<i class="${s}" style="--h:${h.toFixed(3)}" title="${T.wk(w.t0)} · ${T.range(w.t0)} · D ${F.pp(w.run.D)}"></i>`; }).join('')}</div>`;
 }
 const payLine = D => { const p = DC.payout(D); return `<span class="decay">DECAY ${p.decay.toFixed(2)}</span> · <span class="trend">TREND ${p.trend.toFixed(2)}</span>`; };
+// a $DECAY amount in dollars, in brackets, once the pair has a price
+const usdOf = tokens => { const usd = Adapter.decayUsd(tokens); return usd ? ` (${usd})` : ''; };
+// the running week at the live mark: the gap so far with the price since the last stamp (unsettled), or before S1 the price alone
+function estRow(m) {
+  const ep = Adapter.running(m), lp = ep && ep.phase === 'RUNNING' ? livePath(m, 3) : null;
+  if (!lp || !(lp.gapLive || lp.hasNow)) return '';
+  const D = lp.run.D, dd = lp.gapLive ? `<span class="${sideOf(D)}">est. D ${F.pp(D)}</span><i>·</i><span>${payLine(D)}</span>`
+    : `<span>S${lp.nextK} est. ${F.px(lp.now)}</span><i>·</i><span>gap opens after S1</span>`;
+  return `<div class="eps-live"><dt>Live mark · unsettled</dt><dd class="mono eps-live-est">${dd}</dd></div>`;
+}
 function lastLine(m, w, L) {
   if (!w) return 'No recorded weeks.';
   const r = w.run, s = sideOf(r.D), p = DC.payout(r.D);
@@ -75,7 +85,7 @@ function adaptScale(p) {
 function capLabels(g, pl) {
   const caps = pl._caps; pl._caps = null; pl._capBoxes = [];
   if (!caps) return;
-  const hot = pl.trace(pl.focus).concat(pl.trace(pl.focus2)); if (pl.live) hot.push([pl.X(pl.live.x), pl.Y(pl.live.y)]);
+  const hot = pl.trace(pl.focus).concat(pl.trace(pl.focus2), pl.livePts());
   const x0 = pl.X(pl.o.xr[0]), x1 = pl.X(pl.o.xr[1]);
   g.save(); g.font = '600 10px "Barlow Condensed", sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
   for (const c of caps) {
@@ -302,10 +312,19 @@ class SatCurve {
         g.fillStyle = `rgba(${c},0.95)`; g.fillText(s, tx, ty); g.restore(); }
     }
     if (this.live) {
-      const x = this.X(0), y = this.Y(0.5), br = 0.5 + 0.5 * Math.sin(this.t / 520);
-      g.save(); g.strokeStyle = `rgba(240,246,255,${0.35 + 0.5 * br})`; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 9 + 5 * br, 0, Math.PI * 2); g.stroke(); g.restore();
+      // this week's point at its live gap: unsettled until S7, so it pulses on the rule instead of sitting as a rivet
+      const lv = this.live, x = this.X(clamp(lv.D, -R, R)), y = this.Y(lv.w), br = 0.5 + 0.5 * Math.sin(this.t / 520);
+      const c = lv.D > 1e-9 ? '255,150,100' : lv.D < -1e-9 ? '143,179,255' : '240,246,255';
+      g.save(); g.strokeStyle = `rgba(${c},${0.35 + 0.5 * br})`; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 9 + 5 * br, 0, Math.PI * 2); g.stroke(); g.restore();
       g.save(); g.globalCompositeOperation = 'lighter'; const gr = g.createRadialGradient(x, y, 0, x, y, 16); gr.addColorStop(0, `rgba(240,246,255,${0.8 * br})`); gr.addColorStop(1, 'rgba(240,246,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, 16, 0, Math.PI * 2); g.fill(); g.restore();
-      g.fillStyle = 'rgba(240,246,255,0.92)'; g.font = '11px "Fragment Mono", monospace'; g.textAlign = 'left'; g.fillText((q.nar ? this.liveShort : this.liveLabel) || '', x + 16, y + 22);
+      // the label reads below-right of the rising rule, or above-left when flipped left, on a dark plate so the lit curve never crosses its letters
+      const text = (q.nar ? lv.short : lv.label) || ''; g.font = '11px "Fragment Mono", monospace';
+      const tw = g.measureText(text).width, fitsR = x + 16 + tw <= q.x1, fitsL = x - 16 - tw >= q.x0;
+      const lx = fitsR ? x + 16 : fitsL ? x - 16 - tw : clamp(x + 16, q.x0, q.x1 - tw);
+      const onLeft = !fitsR && fitsL;
+      const ty = onLeft ? (y - 20 >= q.y0 + 16 ? y - 20 : y + 30) : (y + 30 <= q.y1 - 4 ? y + 30 : y - 20);
+      g.save(); g.fillStyle = 'rgba(12,15,18,0.72)'; g.beginPath(); g.roundRect(lx - 5, ty - 11, tw + 10, 16, 3); g.fill();
+      g.fillStyle = 'rgba(240,246,255,0.92)'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(text, lx, ty); g.restore();
     }
     // read any gap off the rule
     if (this.ptr && !this.hov && this.ptr.x > q.x0 && this.ptr.x < q.x1 && this.ptr.y > q.y0 - 10 && this.ptr.y < q.y1 + 10) {
@@ -342,7 +361,7 @@ PAGES.epochs = {
         <div class="eps-np">
           <div class="eps-np-h"><div class="eps-name"><b>${m.label}</b><span class="mono">${m.name} · 3×</span></div><span class="eps-seed mono"${pool().seeded ? '' : ' hidden'}>HOUSE-SEEDED</span></div>
           <dl class="eps-dl">
-            <div><dt>${Adapter.value(() =>T.wk(week().t0) + ' ' + Adapter.phase(run(), 'no epoch yet'))}</dt><dd class="mono"><span>${Adapter.value(() => 'S0 ' + F.px(week().S0))}</span><i>→</i><span>${Adapter.value(() => 'now ' + F.px(cur.now))}</span><em class="${week().S0 > cur.now ? 'decay' : 'trend'}">${Adapter.value(() => {const {S0} = week(); return S0 ? F.pct(cur.now / S0 - 1) : '—';})}</em></dd></div>
+            <div><dt>${Adapter.value(() =>T.wk(week().t0) + ' ' + Adapter.phase(run(), 'no epoch yet'))}</dt><dd class="mono"><span>${Adapter.value(() => 'S0 ' + F.px(week().S0))}</span><i>→</i><span>${Adapter.value(() => 'now ' + F.px(cur.now))}</span><em class="${week().S0 > cur.now ? 'decay' : 'trend'}">${Adapter.value(() => {const {S0} = week(); return S0 ? F.pct(cur.now / S0 - 1) : '—';})}</em></dd></div>${estRow(m)}
             <div><dt>${Adapter.value(() => W50 + (Adapter.loading(m) ? ' loading' : ' next'))}</dt><dd class="eps-pool mono"><span class="decay">${Adapter.value(() => F.int(pool().vD))}</span>${splitBar(pool().split)}<span class="trend">${Adapter.value(() => F.int(pool().vT))}</span></dd></div>
             <div><dt>Record</dt><dd class="eps-rec">${notchStrip(runs)}<span class="mono"><span class="decay">${ty.d}</span> : <span class="trend">${ty.t}</span></span></dd></div>
           </dl>
@@ -392,9 +411,9 @@ PAGES.epochs = {
             <h3>Any verified oracle index.</h3>
             <p>Pick the asset and 2×, 3× or 5×. The bond opens it for anyone to load.</p>
             <pre class="mono"><span class="k">createMarket</span>(index, L, permanent)
-<span class="c">bond</span>   ${F.int(bond())} $DECAY</pre>
+<span class="c">bond</span>   ${F.int(bond())} $DECAY<span class="usd-est">${Adapter.value(() => usdOf(bond()))}</span></pre>
             <ul><li>Comes back once the week settles, voids or goes unmatched.</li><li>Burns if the market is listed permanently.</li></ul>
-            <a class="eps-bond-go" href="#token">Get $DECAY →</a>
+            <a class="eps-bond-go" href="#token">Get $DECAY →</a>${Adapter.links().swapDecay ? `<div class="ob-links mono">${obLink(Adapter.links().swapDecay, 'Swap on Uniswap')}</div>` : ''}
           </article>
         </div>
       </div>
@@ -402,13 +421,15 @@ PAGES.epochs = {
 
     this.off = [];
     const rail = new WeekRail($('#eps-rail')); this.off.push(() => rail.destroy());
+    const bays = [];
     $$('.eps-bay', root).forEach((b, i) => {
+      b._est = estRow(fl[i]);
       const m = fl[i], host = $('.eps-plate', b);
       const p = new Plate(host, { xr: flDom.xr, yr: flDom.yr, padL: 40, padR: 26, padT: 30, padB: 50, payScale: false, ghostAlpha: 0.85, reveal: true, metalSeed: 5 + i * 6 });
       // the engraving names this plate's epoch as the chain holds it: running, else loading, else none this week
       adaptScale(p); engraveName(p, m.label, () => { const ep = Adapter.running(m) || Adapter.loading(m);
         return '3× · ' + (ep ? T.wk(ep.t0) + ' ' + Adapter.phase(ep) : T.wk(Adapter.currentWeek(m).t0) + ' no epoch yet').toUpperCase(); });
-      const rs = routesAt(m); p.setRoutes(rs); p.focus = rs[rs.length - 1]; p.live = liveRun(m)?.pts[1]; p.t = -i * 420;
+      const rs = routesAt(m); p.setRoutes(rs); p.focus = rs[rs.length - 1]; p.live = livePath(m); p.t = -i * 420; bays[i] = p;
       const fw = p.focus.w, D = fw.run.D;
       const tg = new Tag(tagLayer(host), `<div class="t-code">${T.wk(fw.t0)} · ${T.range(fw.t0)}</div><div class="t-big ${sideOf(D)}">D ${F.pp(D)}</div><div class="t-sub">${payLine(D)}</div>`, { tone: D > 0 ? 'heat' : 'cool', tilt: i % 2 ? 1.2 : -1.2 });
       tg.node.classList.add('eps-tag');
@@ -427,7 +448,8 @@ PAGES.epochs = {
       const p = new Plate(host, { xr: [1 - sx * 1.12, 1 + sx * 1.12], yr: [-sy * 1.25, sy * 1.25], inner: 0, rails: false, compact: true, padL: 14, padR: 14, padT: 14, padB: 16, payScale: false, ghostAlpha: 1.7, metalSeed: 31 + i * 3 });
       const rs = routesAt(m); p.setRoutes(rs); p.focus = rs[rs.length - 1];
       // this week's point is part of the shape too: the scale widens to hold it inside the plate
-      const live = () => { p.live = liveRun(m)?.pts[1]; const s = Math.max(sx, p.live ? Math.abs(p.live.x - 1) : 0) * 1.12; p.o.xr = [1 - s, 1 + s]; };
+      const live = () => { p.live = livePath(m); const q = p.live ? p.live.pts : [];
+        const s = Math.max(sx, ...q.map(v => Math.abs(v.x - 1))) * 1.12, t = Math.max(sy, ...q.map(v => Math.abs(v.y))) * 1.25; p.o.xr = [1 - s, 1 + s]; p.o.yr = [-t, t]; };
       live(); this.off.push(Adapter.on(live));
     };
     $$('.eps-card', root).forEach((c, i) => fitCard(c, i, rest[i]));
@@ -437,6 +459,10 @@ PAGES.epochs = {
         $('.eps-seed', node).hidden = !poolAt(m).seeded;
         const split = poolAt(m).split;
         $('.s-d', node).style.flex = split; $('.s-t', node).style.flex = 1 - split;
+        // the plate's live path and the live mark line follow every read
+        if (bays[i]) bays[i].live = livePath(m);
+        const est = estRow(m), row = $('.eps-live', node);
+        if (est !== node._est) { if (row) row.remove(); if (est) $('.eps-dl > div', node).insertAdjacentHTML('afterend', est); node._est = est; }
       });
       const more = MARKETS.filter(m => !m.flagship);
       for (const [i, market] of more.entries()) {
@@ -473,15 +499,17 @@ PAGES.epochs = {
 /* =================================================================== */
 PAGES.epoch = {
   title: 'Epoch',
-  mount(root, slug) {
+  mount(root, arg) {
+    // #epoch-<slug> or #epoch-<slug>/<week>: the week a link names is pinned on the plate
+    const [slug, wkTok] = (arg || '').split('/');
     const m = bySlug(slug || '') || MK[FLAGSHIP[0]];
-    this.title = m.label + ' epoch';
+    this.title = m.label + ' epoch'; this.slug = m.slug;
     let L = Adapter.market(m)?.leverage || DATA.epochs.markets.find(row => row.index === m.idx0807)?.leverage || 3;
     const open = Boolean(Adapter.market(m, L)), W49 = T.wk(RUN_T0), W50 = T.wk(LOAD_T0);
     const actualEpoch = () => Adapter.displayEpoch(m, L);
     const loading = () => Adapter.loading(m, L);
     const panel = TxUI.panelMode(m, L);
-    let side = panel === 'load' ? getSide() : null, amt = 250;
+    let side = panel === 'load' ? getSide() : null, amt = 50;
     const currentPool = () => Adapter.pool(loading());
     Wallet.context = actualEpoch()?.epochId ?? loading()?.epochId ?? null;
     let runs = runsAt(m, L), routes = routesAt(m, L), dom = domain(routes);
@@ -489,30 +517,31 @@ PAGES.epoch = {
 
     const loadPanel = panel === 'next' ? TxUI.nextPanel(m, L) : panel === 'load' ? `
       <div class="ep-lh"><div><span class="label">Load ${W50}</span><b class="mono" id="ep-meet">--</b></div></div>
-      <p class="ep-lsub">Deposits on both sides meet at ${T.dShort(LOAD_T0)} 00:00 UTC.</p>
+      <p class="ep-lsub">Deposits from 1 USDC, no $DECAY required. Both sides meet at ${T.dShort(LOAD_T0)} 00:00 UTC.</p>
       <div class="ep-side" id="ep-side" role="radiogroup" aria-label="Side">
         <button class="sd" data-side="decay" role="radio">DECAY<small>pays when the week chops</small></button>
         <button class="st" data-side="trend" role="radio">TREND<small>pays when the week runs</small></button>
       </div>
       <div class="ep-amt"><label class="label" for="ep-amt">Amount</label><div class="ep-in"><input id="ep-amt" inputmode="decimal" autocomplete="off" value="${amt}"><span>USDC</span></div>
-        <div class="ep-pre">${[50, 100, 250, 1000].map(v => `<button data-v="${v}">${F.int(v)}</button>`).join('')}</div></div>
+        <div class="ep-pre">${[10, 50, 100, 250].map(v => `<button data-v="${v}">${F.int(v)}</button>`).join('')}</div></div>
       <div class="ep-gauge" id="ep-gauge"></div>
       <dl class="ep-out" id="ep-out"></dl>
       <p class="ep-prio" id="ep-prio"></p>
-      <button class="ep-go" id="ep-go">Connect to load</button>` : `
+      <button class="ep-go" id="ep-go">Connect to load</button>
+      <div class="ob-links mono" id="ep-ob"><span>Need Elysium USDC?</span><span class="ob-br" aria-hidden="true"></span>${obLink(Adapter.links().bridge, 'Bridge')}<i>·</i>${obLink(Adapter.links().swapUsdc, 'Swap on Uniswap')}</div>` : `
       <div class="ep-lh"><div><span class="label">Open ${m.label}</span><b>${Adapter.market(m, L) ? 'No epoch loading' : 'No epoch yet'}</b></div></div>
       <p class="ep-lsub">Anyone can open this market with a bond, for one week or permanently.</p>
       <div class="ep-amt"><span class="label">Leverage</span><div class="ep-lev" id="ep-lev" role="radiogroup" aria-label="Leverage">${LEVS.map(l => `<button data-l="${l}" role="radio" class="${l === L ? 'on' : ''}">${l}×</button>`).join('')}</div>
         <p class="fine ep-levnote">The plate, the curve and the record on this page follow the leverage you pick.</p></div>
       <pre class="ep-code mono" id="ep-code"></pre>
       <dl class="ep-out ep-bondout">
-        <div><dt>Bond</dt><dd class="mono">${F.int(bond())} $DECAY</dd></div>
+        <div><dt>Bond</dt><dd class="mono">${F.int(bond())} $DECAY<span class="usd-est">${Adapter.value(() => usdOf(bond()))}</span></dd></div>
         <div><dt>Comes back</dt><dd>after a single run</dd></div>
         <div><dt>Burns</dt><dd>on a permanent listing</dd></div>
         <div><dt>Stamps</dt><dd class="mono">0x0807 · oraclePx(${idx})</dd></div>
       </dl>
       <button class="ep-go" id="ep-go">Connect to open</button>
-      <a class="ep-alt" href="#token">Get $DECAY →</a>`;
+      <div class="ob-links mono" id="ep-ob">${Adapter.links().swapDecay ? `${obLink(Adapter.links().swapDecay, 'Swap $DECAY on Uniswap')}<i>·</i>${obLink(Adapter.links().dexscreener, 'DexScreener')}<span class="ob-br" aria-hidden="true"></span>` : ''}<a href="#token">How bonds work →</a></div>`;
 
     const railCells = () => [0, 1, 2, 3, 4, 5, 6, 7].map(k => { const t = (actualEpoch()?.t0 ?? RUN_T0) + k * DAY;
       const head = `<span class="ep-sock"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/></svg></span><b>S${k}</b><time class="mono">${dow(t)} ${T.dShort(t)} · 00:00</time>`;
@@ -587,7 +616,8 @@ PAGES.epoch = {
     const host = $('#ep-plate');
     const plate = new Plate(host, { xr: dom.xr, yr: dom.yr, hoverable: true, crosshair: true, reveal: true, ghostAlpha: 0.85, padR: 132, padT: 34, padB: 58, metalSeed: 13 });
     adaptScale(plate);
-    plate.setRoutes(routes); plate.focus = routes[routes.length - 1]; plate.live = liveRun(m)?.pts[1];
+    plate.setRoutes(routes); plate.focus = routes[routes.length - 1]; plate.live = livePath(m, L);
+    let lpNow = plate.live;
     const ds = plate.drawScale.bind(plate);
     plate.drawScale = () => {
       ds(); const g = plate.g, o = plate.o, x0 = plate.X(o.xr[0]), x1 = plate.X(o.xr[1]), yb = plate.Y(0);
@@ -612,7 +642,14 @@ PAGES.epoch = {
     const tFocus = new Tag(Lyr, '', { tone: 'heat', dx: 34, dy: 64, tilt: -2 });
     const tPin = new Tag(Lyr, '', { dx: -250, dy: -86, tilt: 1.5 });
     const tHover = new Tag(Lyr, '', { dx: 26, dy: -70 }); tHover.hide(true);
-    const pinHtml = () => open ? `<div class="t-code">${m.label} · ${T.wk(Adapter.currentWeek(m).t0)} · ${T.dShort(Adapter.currentWeek(m).t0)} 00:00 UTC</div><div class="t-big">${F.px(Adapter.currentWeek(m).S0)}</div><div class="t-sub">now ${F.px(m.cur.now)} · next stamp in <span id="ep-pin-cd">${T.hms(T.toNextStamp())}</span></div>`
+    // the stamp the countdown runs to: the next midnight of the shown week
+    const nextStampK = () => Math.floor((T.now() - (actualEpoch()?.t0 ?? RUN_T0)) / DAY) + 1;
+    const pinSub = () => {
+      const lp = lpNow, cd = `<span id="ep-pin-cd">${T.hms(T.toNextStamp())}</span>`;
+      if (!lp?.gapLive) return `now ${F.px(m.cur.now)} · next stamp in ${cd}`;
+      return `${lp.settledCount}/8 stamped${lp.hasNow ? ' · now ' + F.px(lp.now) : ''} · est. D ${F.pp(lp.run.D)} (unsettled)${lp.nextK != null ? ` · S${nextStampK()} in ${cd}` : ''}`;
+    };
+    const pinHtml = () => open ? `<div class="t-code">${m.label} · ${T.wk(Adapter.currentWeek(m).t0)} · ${T.dShort(Adapter.currentWeek(m).t0)} 00:00 UTC</div><div class="t-big">${F.px(Adapter.currentWeek(m).S0)}</div><div class="t-sub">${pinSub()}</div>`
       : `<div class="t-code">${m.label} · price at ${T.dShort(m.cur.t0)} 00:00 UTC</div><div class="t-big">${F.px(m.cur.S0)}</div><div class="t-sub">now ${F.px(m.cur.now)} · no epoch yet</div>`;
     tPin.set(pinHtml());
     const setFocusTag = r => { tFocus.hide(!r); if (!r) return; tFocus.set(weekTag(r)); tFocus.node.className = 'tag tone-' + (r.w.run.D > 0 ? 'heat' : 'cool'); };
@@ -632,7 +669,15 @@ PAGES.epoch = {
 
     /* ---- curve ---- */
     const curve = new SatCurve($('#ep-curve'));
-    curve.live = open; curve.liveLabel = `${W49} so far · D ±0.00%p until S2`; curve.liveShort = `${W49} · ±0.00%p`;
+    const curveLive = () => {
+      const lp = open ? lpNow : null; if (!lp) return null;
+      const W = T.wk(lp.ep?.t0 ?? RUN_T0), D = lp.run.D;
+      if (lp.gapLive) return { D, w: lp.run.w, unsettled: true, short: `${W} · est. ${F.pp(D)}`,
+        label: lp.preview ? `${W} live mark · est. D ${F.pp(D)} (unsettled)` : `${W} · est. D ${F.pp(D)} (unsettled)` };
+      if (lp.hasNow) return { D: 0, w: 0.5, unsettled: true, label: `${W} · S${lp.nextK} live ${F.pct(lp.run.move)} · gap opens after S1`, short: `${W} · S${lp.nextK} ${F.pct(lp.run.move)}` };
+      return { D: 0, w: 0.5, unsettled: true, label: `${W} so far · D ±0.00%p until S2`, short: `${W} · ±0.00%p` };
+    };
+    curve.live = curveLive();
     this.off.push(() => curve.destroy());
 
     /* ---- linked highlight: plate ↔ curve ↔ history ---- */
@@ -647,8 +692,14 @@ PAGES.epoch = {
       pinned = r; plate.focus = r; setFocusTag(r); curve.sel = r; tHover.hide(true);
       $$('.ep-hrow[data-t0]', root).forEach(row => row.classList.toggle('sel', +row.dataset.t0 === r.w.t0));
     };
-    plate.on('hover', r => hl(r, 'plate')); plate.on('pick', pin);
-    curve.on('hover', r => hl(r, 'curve')); curve.on('pick', pin);
+    // a week picked by hand: the address goes back to the plain epoch, so it never names a week that is not pinned
+    const userPin = r => { pin(r); if (location.hash.includes('/')) history.replaceState(null, '', '#epoch-' + m.slug); };
+    plate.on('hover', r => hl(r, 'plate')); plate.on('pick', userPin);
+    curve.on('hover', r => hl(r, 'curve')); curve.on('pick', userPin);
+    // a linked week older than this page's record: its own groove, pinned, and listed under the record
+    let arch = null;
+    const archOf = w => { const run = L === 3 ? w.run : DC.run(w.S, L); return { id: m.name + '@' + w.t0, market: m.name, w: { t0: w.t0, S: w.S, run }, pts: run.pts, arch: true }; };
+    const routeAt = t0 => routes.find(x => x.w.t0 === t0) || (arch && arch.w.t0 === t0 ? arch : null);
 
     /* ---- record: stats + history (follow L for unopened markets) ---- */
     const glyph = (r, s) => {
@@ -683,12 +734,17 @@ PAGES.epoch = {
         const settled = ep.phase === 'SETTLED';
         const label = (p.seeded ? 'HOUSE-SEEDED ' : '') + F.int(p.vD) + ' : ' + F.int(p.vT);
         const weight = asUnits(ep.wDecay, 18);
-        return `<div class="ep-hrow ${chain ? 'ep-live ep-chain" data-ep="' + ep.epochId : 'ep-live'}"><span class="ep-glyph ${chain ? 'ep-gl-chain' : 'ep-gl-live'}"><i></i></span><div class="ep-hw"><b>${T.wk(ep.t0)}</b><span class="mono">${T.range(ep.t0)}</span></div><ol class="ep-hs mono">${cells}</ol><div class="ep-hd mono">${Adapter.phase(ep)}</div><div class="ep-hp">${splitBar(settled ? weight : p.split)}<span class="mono">${settled ? 'DECAY weight ' + (weight * 100).toFixed(2) + '%' : label}</span></div></div>`;
+        const lp = !chain && ep.phase === 'RUNNING' ? livePath(m, L) : null, est = lp && lp.ep?.epochId === ep.epochId && lp.gapLive;
+        const hd = est ? `<div class="ep-hd mono"><span class="${sideOf(lp.run.D)}">est. ${F.pp(lp.run.D)}</span><small class="ep-hd-sub">unsettled</small></div>` : `<div class="ep-hd mono">${Adapter.phase(ep)}</div>`;
+        const hp = est ? `<div class="ep-hp ep-hp-est">${splitBar(lp.run.w)}<span class="mono">est. ${payLine(lp.run.D)}<br>${label}</span></div>`
+          : `<div class="ep-hp">${splitBar(settled ? weight : p.split)}<span class="mono">${settled ? 'DECAY weight ' + (weight * 100).toFixed(2) + '%' : label}</span></div>`;
+        return `<div class="ep-hrow ${chain ? 'ep-live ep-chain" data-ep="' + ep.epochId : 'ep-live'}"><span class="ep-glyph ${chain ? 'ep-gl-chain' : 'ep-gl-live'}"><i></i></span><div class="ep-hw"><b>${T.wk(ep.t0)}</b><span class="mono">${T.range(ep.t0)}</span></div><ol class="ep-hs mono">${cells}</ol>${hd}${hp}</div>`;
       };
       const liveRow = () => { const ep = actualEpoch(); return ep ? chainRow(ep) : ''; };
-      const rows = runs.slice().reverse().map(w => { const r = w.run, s = sideOf(r.D), rt = routes.find(x => x.w.t0 === w.t0);
+      const row = (w, rt) => { const r = w.run, s = sideOf(r.D), old = rt && rt.arch;
         const cells = w.S.map((v, k) => { const ch = k ? v / w.S[k - 1] - 1 : 0; return `<li><i>S${k}</i><b>${F.px(v)}</b><em class="${k ? (ch >= 0 ? 'up' : 'dn') : ''}">${k ? F.pct(ch, 1) : T.dShort(w.t0)}</em></li>`; }).join('');
-        return `<div class="ep-hrow${rt === pinned ? ' sel' : ''}" data-t0="${w.t0}">${glyph(rt, s)}<div class="ep-hw"><b>${T.wk(w.t0)}</b><span class="mono">${T.range(w.t0)}</span></div><ol class="ep-hs mono">${cells}</ol><div class="ep-hd mono ${s}">${F.pp(r.D)}</div><div class="ep-hp">${splitBar(r.w)}<span class="mono">${payLine(r.D)}</span></div></div>`; }).join('');
+        return `<div class="ep-hrow${rt === pinned ? ' sel' : ''}${old ? ' ep-arch' : ''}" data-t0="${w.t0}">${glyph(rt, s)}<div class="ep-hw"><b>${old ? T.wkKey(w.t0) : T.wk(w.t0)}</b><span class="mono">${T.range(w.t0)}</span></div><ol class="ep-hs mono">${cells}</ol><div class="ep-hd mono ${s}">${F.pp(r.D)}</div><div class="ep-hp">${splitBar(r.w)}<span class="mono">${payLine(r.D)}</span></div></div>`; };
+      const rows = runs.slice().reverse().map(w => row(w, routes.find(x => x.w.t0 === w.t0))).join('') + (arch ? row(arch.w, arch) : '');
       $('#ep-hist').innerHTML = head + liveRow() + rows;
       updateLiveRow = () => {
         const existing = $('.ep-live:not(.ep-chain)', root), next = liveRow();
@@ -697,13 +753,25 @@ PAGES.epoch = {
         ui.rows(chainRow);
       };
       ui.rows(chainRow);
-      $$('.ep-hrow[data-t0]', root).forEach(row => { const rt = routes.find(x => x.w.t0 === +row.dataset.t0);
-        row.addEventListener('pointerenter', () => hl(rt, 'hist')); row.addEventListener('pointerleave', () => hl(null, 'hist')); row.addEventListener('click', () => pin(rt)); });
-      curve.pts = routes.map(r => ({ r, D: r.w.run.D, w: r.w.run.w })); curve.sel = pinned;
+      $$('.ep-hrow[data-t0]', root).forEach(row => { const rt = routeAt(+row.dataset.t0);
+        row.addEventListener('pointerenter', () => hl(rt, 'hist')); row.addEventListener('pointerleave', () => hl(null, 'hist')); row.addEventListener('click', () => userPin(rt)); });
+      curve.pts = routes.concat(arch ? [arch] : []).map(r => ({ r, D: r.w.run.D, w: r.w.run.w })); curve.sel = pinned;
       $('#ep-line').textContent = lastLine(m, runs[runs.length - 1], L);
       $('#ep-hl').textContent = `at ${L}×`;
     };
     renderRecord();
+    // pin the week a link names (none: the last closed week). An older week widens the plate to hold its groove.
+    this.pinWeek = tok => {
+      const w = tok ? findWeek(m, tok) : null; if (tok && !w) return false;
+      const rt = w && routes.find(x => x.w.t0 === w.t0);
+      if (!w || rt) { if (arch) { arch = null; plate.o.xr = dom.xr; plate.o.yr = dom.yr; renderRecord(); } pin(rt || routes[routes.length - 1]); return true; }
+      arch = archOf(w);
+      let sp = plate.o.xr[1] - 1, [y0, y1] = plate.o.yr;
+      for (const p of arch.pts) { sp = Math.max(sp, Math.abs(p.x - 1) + 0.02); y0 = Math.min(y0, p.y - 0.012); y1 = Math.max(y1, p.y + 0.012); }
+      plate.o.xr = [1 - sp, 1 + sp]; plate.o.yr = [y0, y1];
+      renderRecord(); pin(arch); return true;
+    };
+    if (wkTok && !this.pinWeek(wkTok)) history.replaceState(null, '', '#epoch-' + m.slug);
 
     /* ---- load and open actions ---- */
     let refreshPanel = () => {};
@@ -732,8 +800,8 @@ PAGES.epoch = {
         ] : [[SEEDED, `<span class="decay">${F.usd(pool.vD)}</span> · <span class="trend">${F.usd(pool.vT)}</span>`], ['Matched each side', F.usd(c.M)], ['Your matched size', side ? 'enter an amount' : 'pick a side']];
         $('#ep-out').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd class="mono">${v}</dd></div>`).join('');
         $('#ep-prio').innerHTML = side && amt > 0 && c.pr > 0
-          ? `<b>Register ${F.int(hold())} $DECAY or more</b> and the first ${F.usd(c.ld.slot)} of the crowded side fills before anyone else. Your matched size would be <span class="mono ${side}">${F.usd(c.mineH)}</span>.`
-          : `<b>Register ${F.int(hold())} $DECAY or more</b> and you fill first whenever your side is the crowded one. The first 30% of its matched size goes to registered holders.`;
+          ? `<b>Register ${F.int(hold())} $DECAY${Adapter.decayUsdTag(hold())} or more</b> and the first ${F.usd(c.ld.slot)} of the crowded side fills before anyone else. Your matched size would be <span class="mono ${side}">${F.usd(c.mineH)}</span>.`
+          : `<b>Register ${F.int(hold())} $DECAY${Adapter.decayUsdTag(hold())} or more</b> and you fill first whenever your side is the crowded one. The first 30% of its matched size goes to registered holders.`;
         ui.load(c);
       };
       $$('#ep-side button').forEach(b => b.onclick = () => { side = b.dataset.side; putSide(side); draw(); });
@@ -750,8 +818,9 @@ PAGES.epoch = {
       code();
       $$('#ep-lev button').forEach(b => b.onclick = () => {
         L = +b.dataset.l; $$('#ep-lev button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
-        runs = runsAt(m, L); routes = routesAt(m, L); dom = domain(routes);
-        plate.o.yr = dom.yr; plate.o.inner = Math.max(-dom.yr[0], dom.yr[1]) > 0.14 ? 0.6 : 0.74; plate.setRoutes(routes); plate.focus = pinned = routes[routes.length - 1]; plate.hover = null; setFocusTag(plate.focus);
+        runs = runsAt(m, L); routes = routesAt(m, L); dom = domain(routes); arch = null;
+        plate.o.xr = dom.xr; plate.o.yr = dom.yr; plate.o.inner = Math.max(-dom.yr[0], dom.yr[1]) > 0.14 ? 0.6 : 0.74; plate.setRoutes(routes); plate.focus = pinned = routes[routes.length - 1]; plate.hover = null; setFocusTag(plate.focus);
+        plate.live = lpNow = livePath(m, L); curve.live = curveLive();
         refreshPanel(); renderRecord();
       });
       $$('#ep-lev button').forEach(x => x.setAttribute('aria-checked', x.classList.contains('on')));
@@ -763,7 +832,7 @@ PAGES.epoch = {
     this.off.push(() => document.removeEventListener('decay:wallet', walletChanged));
     this.off.push(Adapter.on(() => {
       Wallet.context = actualEpoch()?.epochId ?? loading()?.epochId ?? null;
-      plate.live = liveRun(m)?.pts[1];
+      plate.live = lpNow = livePath(m, L); curve.live = curveLive();
       tPin.set(pinHtml());
       const cells = railCells(), rail = $('#ep-rail ol', root);
       if (rail.innerHTML !== cells) rail.innerHTML = cells;
@@ -779,10 +848,20 @@ PAGES.epoch = {
       const b = $('#ep-pin-cd'); if (b) b.textContent = T.hms(toK);
       const rail = $('#ep-rail'); if (rail) rail.style.setProperty('--f', clamp((now - r0) / (7 * DAY), 0, 1).toFixed(5));
       if (open && actualEpoch()) $$('#ep-rail li[data-k]').forEach(li => { const kk = +li.dataset.k, nx = kk === k; li.classList.toggle('next', nx);
-        const em = $('em', li); if (nx) { em.textContent = 'in ' + T.hms(toK); li.style.setProperty('--d', clamp(1 - toK / DAY, 0, 1).toFixed(4)); } else if (em.textContent !== 'pending') em.textContent = 'pending'; });
+        const em = $('em', li), sm = $('small', li), est = nx && lpNow?.hasNow && lpNow.nextK === kk;
+        if (sm && sm.dataset.v == null) sm.dataset.v = sm.textContent;
+        if (nx) { em.textContent = est ? 'est. ' + F.px(lpNow.now) : 'in ' + T.hms(toK); li.style.setProperty('--d', clamp(1 - toK / DAY, 0, 1).toFixed(4)); } else if (em.textContent !== 'pending') em.textContent = 'pending';
+        if (sm) { const s = est ? 'live mark · in ' + T.hms(toK) : sm.dataset.v; if (sm.textContent !== s) sm.textContent = s; } li.classList.toggle('est', Boolean(est)); });
     }));
   },
-  unmount() { (this.off || []).forEach(f => f()); this.off = []; },
+  unmount() { (this.off || []).forEach(f => f()); this.off = []; this.pinWeek = null; },
+  // the same market with another week: pin it in place; another market mounts afresh
+  applyHash(arg) {
+    const [slug, tok] = (arg || '').split('/');
+    if (!this.pinWeek || slug !== this.slug) return false;
+    if (!this.pinWeek(tok || null)) history.replaceState(null, '', '#epoch-' + slug);
+    return true;
+  },
   tour() {
     return [
       { sel: '#ep-plate', t: 'This market\'s plate', d: 'Every groove is one real week of this market. The lit one is the week you pinned. Point at any groove to read it, click to pin it.', pad: -30 },

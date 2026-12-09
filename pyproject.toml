@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pathdecay"
+version = "1.0.0"
+description = "Read decay vaults and prepare unsigned calls on Elysium and HyperEVM."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+license = "MIT"
+
+[project.urls]
+Homepage = "https://pathdecay.org"
+Repository = "https://github.com/pathdecay/decay"
+
+[project.scripts]
+decay-mcp = "mcp.server:main"
+decay-relay = "relay.relayer:main"
+decay-index = "relay.indexer:main"
+pathdecay = "mcp.server:main"
+
+[tool.setuptools.packages.find]
+include = ["relay*", "mcp*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+relay = ["oracle_probe.hex", "schema/*.json"]

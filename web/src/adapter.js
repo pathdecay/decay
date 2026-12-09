@@ -16,6 +16,7 @@ const ABI = Object.freeze({
   verifiedIndex: '0x44a2455d', // verifiedIndex(uint32)
   decayToken: '0xaa134f3c', // decayToken()
   usdc: '0x3e413bee', // usdc()
+  aggregate3: '0x82ad56cb', // aggregate3((address,bool,bytes)[]) on Multicall3
   slotThreshold: '0x7cb00fe8', // slotThreshold()
   marketBond: '0xf0e3da4c', // marketBond()
   epochOffset: '0xf866dd82', // epochOffset()
@@ -51,6 +52,17 @@ const READ_RPC = new Set(['eth_call', 'eth_getBlockByNumber', 'eth_gasPrice', 'e
 const PHASES = ['LOADING', 'RUNNING', 'SETTLED', 'VOIDED', 'UNMATCHED'];
 const ZERO_ADDRESS = '0x' + '0'.repeat(40);
 const TOKEN_WAIT = 'Waiting for $DECAY to be linked.';
+// onboarding: the Elysium bridge, Uniswap on Elysium, the $DECAY pair page (fixed URLs, no query beyond the token)
+const ELYSIUM_USDC = '0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65';
+// the official $DECAY/HYPE Uniswap v4 pool on Elysium (its PoolId). The site build reads this line for llms.txt.
+const DECAY_POOL = '0xc54aff1266fab9452b665919fff8230b8eca8632bb82d2dd91b1ec84a08aab7b';
+const ONBOARD = Object.freeze({
+  bridge: 'https://elysium.kinetiq.xyz/bridge',
+  swap: 'https://app.uniswap.org/swap?chain=elysium&outputCurrency=',
+  pair: 'https://dexscreener.com/elysium/' + DECAY_POOL,
+  gecko: 'https://www.geckoterminal.com/elysium/pools/' + DECAY_POOL,
+  price: 'https://api.dexscreener.com/latest/dex/tokens/',
+});
 const addressOf = value => {
   if (typeof value !== 'string' || !/^0x[\da-f]{40}$/i.test(value)) throw new Error('Invalid address.');
   return value.toLowerCase();
@@ -68,6 +80,38 @@ const abiWords = (data, count) => {
   return Array.from({ length: count }, (_, i) => BigInt('0x' + data.slice(2 + 64 * i, 66 + 64 * i)));
 };
 const asUnits = (value, decimals) => Number(value) / 10 ** decimals;
+// Multicall3 (the same address on every EVM chain, deployed on Elysium): many reads in one eth_call
+const MULTICALL3 = '0xca11bde05977b3631167028862be2a173976ca11';
+const BATCH_CALLS = 64;
+const word = value => BigInt(value).toString(16).padStart(64, '0');
+const encodeAggregate3 = calls => {
+  // abi.encode((address target, bool allowFailure, bytes callData)[]) with allowFailure true for every call
+  const tails = calls.map(({ to, data }) => {
+    const bytes = data.slice(2), size = bytes.length / 2;
+    return word(BigInt(addressOf(to))) + word(1) + word(96) + word(size) + bytes.padEnd(Math.ceil(size / 32) * 64, '0');
+  });
+  let offset = 32 * calls.length;
+  const heads = tails.map(tail => { const head = word(offset); offset += tail.length / 2; return head; });
+  return ABI.aggregate3 + word(32) + word(calls.length) + heads.join('') + tails.join('');
+};
+const decodeAggregate3 = (data, count) => {
+  // (bool success, bytes returnData)[]: one entry per call, returnData as 0x-hex
+  if (typeof data !== 'string' || !/^0x(?:[0-9a-f]{2})*$/i.test(data)) throw new Error('Unreadable contract response.');
+  const hex = data.slice(2), size = hex.length / 2;
+  const at = byte => {
+    if (!Number.isSafeInteger(byte) || byte < 0 || byte + 32 > size) throw new Error('Unreadable contract response.');
+    const value = BigInt('0x' + hex.slice(byte * 2, byte * 2 + 64));
+    if (value > BigInt(size)) throw new Error('Unreadable contract response.');
+    return Number(value);
+  };
+  const base = at(0), length = at(base);
+  if (length !== count) throw new Error('Unreadable contract response.');
+  return Array.from({ length }, (_, k) => {
+    const entry = base + 32 + at(base + 32 + 32 * k), ok = at(entry), start = entry + at(entry + 32), bytes = at(start);
+    if (ok > 1 || start + 32 + bytes > size) throw new Error('Unreadable contract response.');
+    return { ok: ok === 1, data: '0x' + hex.slice((start + 32) * 2, (start + 32 + bytes) * 2) };
+  });
+};
 
 const Adapter = {
   listeners: new Set(),
@@ -77,6 +121,7 @@ const Adapter = {
   sources: { snapshot: null, elysium: null, oracle: null },
   inFlight: null,
   sequence: 0,
+  tokenMarket: null, // { priceUsd, pairUrl, liquidityUsd, fetchedAt } from the $DECAY pair on Elysium
   mounted: null,
   deployed() { return Boolean(DATA.epochs?.deployed && DATA.epochs.contracts); },
   vault() { return this.deployed() ? addressOf(DATA.epochs.contracts.vault) : null; },
@@ -171,11 +216,59 @@ const Adapter = {
         wanted.set(index + ':' + day, [index, day]);
       }
     }
-    const prices = await Promise.allSettled([...wanted].map(async ([key,args]) =>
-      [key, (await this.call(this.vault(), 'dailyPx', args, 1, block))[0]]));
+    const keys = [...wanted], vault = this.vault();
+    const prices = await this.batch(keys.map(([, args]) => ({ to: vault, name: 'dailyPx', args })), block);
     const previous = this.daily;
-    this.daily = new Map([...wanted].filter(([key]) => previous.has(key)).map(([key]) => [key, previous.get(key)]));
-    for (const price of prices) if (price.status === 'fulfilled') this.daily.set(...price.value);
+    this.daily = new Map(keys.filter(([key]) => previous.has(key)).map(([key]) => [key, previous.get(key)]));
+    prices.forEach((price, i) => { if (price) this.daily.set(keys[i][0], price[0]); });
+  },
+  // $DECAY in US dollars from the pair's last price; nothing when there is no price
+  decayUsd(tokens) {
+    const price = this.tokenMarket?.priceUsd;
+    if (!(price > 0) || !(tokens > 0)) return '';
+    const v = tokens * price;
+    if (!Number.isFinite(v) || v < 0.01) return '';
+    if (v < 1) return '~$' + v.toFixed(2);
+    if (v < 100) return '~$' + v.toFixed(1);
+    return '~$' + Math.round(v).toLocaleString('en-US');
+  },
+  decayUsdTag(tokens) {
+    const usd = this.decayUsd(tokens);
+    return usd ? ` <span class="usd-est mono">(${usd})</span>` : '';
+  },
+  links() {
+    const known = value => typeof value === 'string' && /^0x[\da-f]{40}$/i.test(value) && value !== ZERO_ADDRESS ? value.toLowerCase() : null;
+    const usdc = known(DATA.epochs?.params?.usdc) || ELYSIUM_USDC, decay = known(DATA.epochs?.params?.decayToken);
+    return { bridge: ONBOARD.bridge, swapUsdc: ONBOARD.swap + usdc, swapDecay: !this.tokenWaiting() && decay ? ONBOARD.swap + decay : null,
+      dexscreener: this.tokenMarket?.pairUrl || ONBOARD.pair };
+  },
+  // the official asset: the token DecayVault links, the official pool, and their pages (fixed, never taken from a price API)
+  officialAsset() {
+    const decay = DATA.epochs?.params?.decayToken;
+    if (this.tokenWaiting() || typeof decay !== 'string' || !/^0x[\da-f]{40}$/i.test(decay) || decay === ZERO_ADDRESS) return null;
+    const token = decay.toLowerCase();
+    return { token, pool: DECAY_POOL, explorer: ELYSIUM.blockExplorerUrls[0] + '/address/' + token, dexscreener: ONBOARD.pair, gecko: ONBOARD.gecko };
+  },
+  async readTokenPrice() {
+    // a failed or empty answer keeps the last price (or none): the dollar figures simply stay off
+    const token = DATA.epochs?.params?.decayToken;
+    if (!this.deployed() || this.tokenWaiting() || typeof token !== 'string' || !/^0x[\da-f]{40}$/i.test(token)) return;
+    if (this.tokenMarket && Date.now() - this.tokenMarket.fetchedAt < 60000) return;
+    try {
+      const response = await fetch(SITE_CONFIG.tokenPriceUrl || ONBOARD.price + token.toLowerCase(), { signal: AbortSignal.timeout(8000) });
+      if (!response.ok) return;
+      const json = await response.json(), pairs = Array.isArray(json?.pairs) ? json.pairs.filter(p => p && Number(p.priceUsd) > 0) : [];
+      const elysium = pairs.filter(p => p.chainId === 'elysium').sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
+      const best = elysium[0] || pairs[0];
+      if (!best) return;
+      const priceUsd = Number(best.priceUsd);
+      if (!(Number.isFinite(priceUsd) && priceUsd > 0 && priceUsd < 1e6)) return;
+      const pairUrl = typeof best.url === 'string' && /^https:\/\/dexscreener\.com\/[\w./-]+$/.test(best.url) ? best.url : null;
+      const liquidityUsd = Number(best.liquidity?.usd || 0);
+      this.tokenMarket = { priceUsd, pairUrl, liquidityUsd: Number.isFinite(liquidityUsd) ? liquidityUsd : 0, fetchedAt: Date.now() };
+    } catch (_) {
+      // offline, timed out, rate limited or unreadable: keep what was there
+    }
   },
   liveSplit(ep) {
     if (!ep) return 'No live epoch.';
@@ -231,10 +324,17 @@ const Adapter = {
     return reply.result;
   },
   async request(url, body) {
-    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(16000) });
-    if (!response.ok) throw new Error('Data read failed.');
-    return response.json();
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(16000) });
+      // a public RPC limits requests per IP: wait and read again instead of dropping the whole read
+      if (response.status === 429 && attempt < 5) {
+        await new Promise(done => setTimeout(done, 600 * (attempt + 1) + Math.random() * 400));
+        continue;
+      }
+      if (!response.ok) throw new Error('Data read failed.');
+      return response.json();
+    }
   },
   info(dex) {
     return this.request(SITE_CONFIG.info || 'https://api.hyperliquid.xyz/info',
@@ -243,6 +343,33 @@ const Adapter = {
   async call(to, name, args = [], count = 1, block = 'latest') {
     return abiWords(await this.rpc('eth_call', [{ to: addressOf(to), data: calldata(name, ...args) }, block]), count);
   },
+  // reads: [{ to, name, args, count }] -> the ABI words of each read, or null where that read failed
+  async batch(reads, block = 'latest') {
+    const out = new Array(reads.length).fill(null);
+    for (let first = 0; first < reads.length; first += BATCH_CALLS) {
+      const part = reads.slice(first, first + BATCH_CALLS);
+      let results = null;
+      try {
+        const data = encodeAggregate3(part.map(r => ({ to: r.to, data: calldata(r.name, ...(r.args || [])) })));
+        results = decodeAggregate3(await this.rpc('eth_call', [{ to: MULTICALL3, data }, block]), part.length);
+      } catch (_) {
+        results = null;
+      }
+      if (results) {
+        results.forEach((result, k) => {
+          try { out[first + k] = result.ok ? abiWords(result.data, part[k].count || 1) : null; } catch (_) { out[first + k] = null; }
+        });
+        continue;
+      }
+      // Multicall3 itself could not be read: the same reads one by one, six at a time
+      for (let k = 0; k < part.length; k += 6) {
+        await Promise.all(part.slice(k, k + 6).map(async (r, j) => {
+          try { out[first + k + j] = await this.call(r.to, r.name, r.args || [], r.count || 1, block); } catch (_) { out[first + k + j] = null; }
+        }));
+      }
+    }
+    return out;
+  },
   async head() {
     const block = await this.rpc('eth_getBlockByNumber', ['latest', false]);
     if (!block) throw new Error('Elysium block unavailable.');
@@ -250,7 +377,9 @@ const Adapter = {
       baseFee: BigInt(block.baseFeePerGas) };
   },
   async viewEpoch(id, block = 'latest') {
-    const x = await this.call(this.lens(), 'epochView', [id], 22, block);
+    return this.epochFrom(id, await this.call(this.lens(), 'epochView', [id], 22, block));
+  },
+  epochFrom(id, x) {
     return { epochId: Number(id), marketId: Number(x[0]), t0: Number(x[1]) * 1000, day0: Number(x[2]),
       phase: PHASES[Number(x[5])], stamps: x.slice(6, 14).map(v => v ? String(v) : null),
       vDecay: String(x[14]), vTrend: String(x[15]), hDecay: String(x[16]), hTrend: String(x[17]),
@@ -258,7 +387,9 @@ const Adapter = {
       nextVoidAt: x[21] ? Number(x[21]) * 1000 : null };
   },
   async position(id, account, side, block = 'latest') {
-    const x = await this.call(this.lens(), 'userView', [id, addressOf(account), side], 9, block);
+    return this.positionFrom(await this.call(this.lens(), 'userView', [id, addressOf(account), side], 9, block));
+  },
+  positionFrom(x) {
     return { pri: x[0], reg: x[1], matched: x[2], excess: x[3], claimExcess: x[4], claimPayout: x[5],
       claimRefund: x[6], slot: x[7], unlock: Number(x[8]) * 1000 };
   },
@@ -267,6 +398,9 @@ const Adapter = {
       this.call(this.vault(), 'markets', [id], 4, block),
       this.call(this.lens(), 'latestEpoch', [id], 1, block),
     ]);
+    return this.marketFrom(id, x, latest);
+  },
+  marketFrom(id, x, latest) {
     const index = Number(x[0]);
     const old = DATA.epochs.markets.find(m => m.index === index);
     const name = old?.name ?? (this.name(index).startsWith('Index ') ? null : this.name(index));
@@ -274,30 +408,26 @@ const Adapter = {
   },
   async epochsAt(head) {
     if (!this.deployed()) return null;
-    const block = head.tag;
-    const [[lensVault], [marketCount], [epochCount], [threshold], [bond], [offset], [house], [decay]] = await Promise.all([
-      this.call(this.lens(), 'vault', [], 1, block),
-      this.call(this.lens(), 'marketCount', [], 1, block),
-      this.call(this.lens(), 'epochCount', [], 1, block),
-      this.call(this.vault(), 'slotThreshold', [], 1, block),
-      this.call(this.vault(), 'marketBond', [], 1, block),
-      this.call(this.vault(), 'epochOffset', [], 1, block),
-      this.call(this.vault(), 'houseAddress', [], 1, block),
-      this.call(this.vault(), 'decayToken', [], 1, block),
-    ]);
-    if (decodeAddress(lensVault) !== this.vault()) throw new Error('Contract binding mismatch.');
-    const sequence = async (count, read) => {
-      const out = [];
-      for (let id = 1; id <= Number(count); id += 6)
-        out.push(...await Promise.all(Array.from({ length: Math.min(6, Number(count) - id + 1) }, (_, k) => read(id + k))));
-      return out;
-    };
-    const [markets, items] = await Promise.all([
-      sequence(marketCount, id => this.marketAt(id, block)),
-      sequence(epochCount, id => this.viewEpoch(id, block)),
-    ]);
+    const block = head.tag, lens = this.lens(), vault = this.vault();
+    const first = await this.batch([
+      { to: lens, name: 'vault' }, { to: lens, name: 'marketCount' }, { to: lens, name: 'epochCount' },
+      { to: vault, name: 'slotThreshold' }, { to: vault, name: 'marketBond' }, { to: vault, name: 'epochOffset' },
+      { to: vault, name: 'houseAddress' }, { to: vault, name: 'decayToken' }, { to: vault, name: 'usdc' },
+    ], block);
+    if (first.some(x => !x)) throw new Error('Elysium read failed.');
+    const [[lensVault], [marketCount], [epochCount], [threshold], [bond], [offset], [house], [decay], [usdc]] = first;
+    if (decodeAddress(lensVault) !== vault) throw new Error('Contract binding mismatch.');
+    const ids = count => Array.from({ length: Number(count) }, (_, i) => i + 1);
+    const marketIds = ids(marketCount), epochIds = ids(epochCount);
+    const rows = await this.batch([
+      ...marketIds.flatMap(id => [{ to: vault, name: 'markets', args: [id], count: 4 }, { to: lens, name: 'latestEpoch', args: [id] }]),
+      ...epochIds.map(id => ({ to: lens, name: 'epochView', args: [id], count: 22 })),
+    ], block);
+    if (rows.some(x => !x)) throw new Error('Elysium read failed.');
+    const markets = marketIds.map((id, i) => this.marketFrom(id, rows[2 * i], rows[2 * i + 1]));
+    const items = epochIds.map((id, j) => this.epochFrom(id, rows[2 * marketIds.length + j]));
     return { ...DATA.epochs, markets, items, params: { slotThreshold: String(threshold), marketBond: String(bond),
-      epochOffset: Number(offset), house: decodeAddress(house), decayToken: decodeAddress(decay) } };
+      epochOffset: Number(offset), house: decodeAddress(house), decayToken: decodeAddress(decay), usdc: decodeAddress(usdc) } };
   },
   acceptSnapshot(value) {
     if (!value?.markets || !value.chain?.oracle_0807 || !value.epochs
@@ -382,7 +512,7 @@ const Adapter = {
         if (!r.ok) throw new Error('Snapshot unavailable.');
         return r.json();
       }),
-      this.head(), this.info(), this.info('xyz'),
+      this.head(), this.info(), this.info('xyz'), this.readTokenPrice(),
     ]);
     if (snapshot.status === 'fulfilled') this.acceptSnapshot(snapshot.value);
     this.applyInfo([[normal, 0], [xyz, 10000]]);

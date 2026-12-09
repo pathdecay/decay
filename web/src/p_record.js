@@ -17,7 +17,7 @@
   const NC = COLS.length;
   const SPEC = [], CELL = {};
   for (const m of MARKETS) CELL[m.name] = COLS.map((c, ci) => {
-    if (c.live) return { m, ci, live: true, get lp() { return liveRun(m)?.pts[1]; } };
+    if (c.live) return { m, ci, live: true, get lp() { const lp = livePath(m); return lp && lp.pts.length > 1 ? lp.tip : undefined; } };
     const w = m.weeks.find(x => x.t0 === c.t0); if (!w) return null;
     const s = { m, w, ci, D: w.run.D, pay: DC.payout(w.run.D) }; SPEC.push(s); return s;
   });
@@ -27,6 +27,49 @@
     return { n: list.length, d: d.length, t: t.length, mAbs: mean(list), mD: mean(d), mT: mean(t), cap: list.filter(s => Math.abs(s.D) >= SAT).length, avg: list.length ? list.reduce((x, s) => x + s.D, 0) / list.length : 0 };
   }
   const tally = (S, big) => `<div class="rt-n mono${big ? ' big' : ''}"><b class="decay">${S.d}</b><i>:</i><b class="trend">${S.t}</b></div>${splitBar(S.d + S.t ? S.d / (S.d + S.t) : 0.5)}`;
+
+  /* ---------- weeks a link can name: inside the grid they are its specimens, an older week gets a specimen of its own ---------- */
+  const ARCH = new Map();
+  function specOf(m, w) {
+    const c = (CELL[m.name] || []).find(x => x && !x.live && x.w.t0 === w.t0); if (c) return c;
+    const k = m.name + '@' + w.t0; let s = ARCH.get(k);
+    if (!s || s.w !== w) { s = { m, w, ci: -1, arch: true, D: w.run.D, pay: DC.payout(w.run.D) }; ARCH.set(k, s); }
+    return s;
+  }
+  const keyOf = s => T.wkKey(s.w.t0);
+  const hashOf = (s, s2) => 'record/' + s.m.slug + '/' + keyOf(s) + (s2 ? '+' + keyOf(s2) : '');
+  // #record/<slug>/<week> or <weekA>+<weekB>: the specimens it names. If only one of the two weeks exists, that one opens alone
+  function parse(arg) {
+    if (!arg) return null;
+    const [slug = '', spec = ''] = arg.split('/'), m = bySlug(slug.toLowerCase()); if (!m) return null;
+    const [ta = '', tb = ''] = spec.split('+'), a = findWeek(m, ta), b = tb ? findWeek(m, tb) : null, first = a || b;
+    if (!first) return null;
+    return { s: specOf(m, first), s2: a && b && b.t0 !== a.t0 ? specOf(m, b) : null };
+  }
+  // the week to set beside s: among the same market's weeks that closed within half a point of it, the nearest one on the
+  // other side of the bar, else the one whose split differs most; with none that close, simply the nearest close
+  function contrast(s) {
+    const A = s.w.run, list = allWeeks(s.m).filter(w => w.t0 !== s.w.t0); if (!list.length) return null;
+    const dm = w => Math.abs(w.run.move - A.move), dp = w => Math.abs(w.run.w - A.w);
+    const near = list.slice().sort((a, b) => dm(a) - dm(b)), pool = near.filter(w => dm(w) <= 0.005);
+    const opp = pool.find(w => w.run.D * A.D < 0), wide = pool.slice().sort((a, b) => dp(b) - dp(a))[0];
+    return specOf(s.m, opp || (wide && dp(wide) > 0 ? wide : near[0]));
+  }
+  // the pair the record opens with: HYPE 2026-W06 and 2026-W33. A snapshot without them gets the two weeks of one market that
+  // closed within 0.1%p of each other and split furthest apart, HYPE first, then any market; the week that paid DECAY more is A
+  function featured() {
+    const hy = MK.HYPE, a = hy && findWeek(hy, '2026-02-02'), b = hy && findWeek(hy, '2026-08-10');
+    if (a && b) return [specOf(hy, a), specOf(hy, b)];
+    const pick = ms => { let best = null;
+      for (const m of ms) { const ws = allWeeks(m);
+        for (let i = 0; i < ws.length; i++) for (let j = i + 1; j < ws.length; j++) {
+          const x = ws[i].run, y = ws[j].run; if (Math.abs(x.move - y.move) > 0.001) continue;
+          const d = Math.abs(x.w - y.w); if (d > 0 && (!best || d > best.d)) best = { m, x: ws[i], y: ws[j], d }; } }
+      return best; };
+    const best = (hy && pick([hy])) || pick(MARKETS); if (!best) return null;
+    const [x, y] = best.x.run.w >= best.y.run.w ? [best.x, best.y] : [best.y, best.x];
+    return [specOf(best.m, x), specOf(best.m, y)];
+  }
 
   /* ---------- glyph scales (shared by every specimen) ---------- */
   let SX = 0.03, SY = 0.06;
@@ -360,16 +403,84 @@
     }
   }
 
+  /* ---------- two weeks of one market, side by side ---------- */
+  const abKey = k => `<b class="ri-ab-k k${k}">${k}</b>`;
+  // an end tag while comparing: the A or B key and the week; the market is already in the header, so the tag stays short
+  const cmpTag = (r, k) => { const w = r.w, pay = DC.payout(w.run.D);
+    return `<div class="t-code">${abKey(k)} ${T.wkKey(w.t0)} · ${T.range(w.t0)}</div><div class="t-big ${F.side(w.run.D)}">D ${F.pp(w.run.D)}</div><div class="t-sub">price ${F.pct(w.run.move)} · DECAY ${pay.decay.toFixed(2)} · TREND ${pay.trend.toFixed(2)}</div>`; };
+  // the header readout: how close the two closes were, and how far apart their splits
+  function cmpRes(a, b) {
+    const A = a.w.run, B = b.w.run;
+    return `<div class="ri-cres mono"><div><span class="label">close diff</span><b>${(Math.abs(A.move - B.move) * 100).toFixed(2)}%p</b><em>${F.pct(A.move)} vs ${F.pct(B.move)}</em></div>
+      <div><span class="label">payout diff</span><b>${(Math.abs(A.w - B.w) * 100).toFixed(1)}%p</b><em><span class="decay">DECAY ${(A.w * 100).toFixed(1)}%</span> vs <span class="decay">${(B.w * 100).toFixed(1)}%</span></em></div></div>
+      <div class="ri-ab">${[[a, 'A'], [b, 'B']].map(([s, k]) => `<div class="ri-abc"><div class="ri-abh">${abKey(k)}<span>${keyOf(s)}</span><em class="${F.side(s.w.run.D)}">D ${F.pp(s.w.run.D)}</em></div>${splitBar(s.pay.w)}<div class="ri-abp mono"><span class="decay">DECAY ${s.pay.decay.toFixed(2)}</span><span class="trend">TREND ${s.pay.trend.toFixed(2)}</span></div></div>`).join('')}</div>`;
+  }
+  // both settlements in one table: each week's price, daily step and gap per day, and the gap between them
+  function mathHtml2(a, b) {
+    const A = a.w, B = b.w;
+    const cells = (w, k) => { const S = w.S, p = w.run.pts[k], rk = k ? S[k] / S[k - 1] - 1 : null; return `<td class="c-opt">${F.px(S[k])}</td><td>${rk == null ? '·' : F.pct(rk)}</td><td class="${k ? F.side(p.D) : 'even'}">${num(p.D)}</td>`; };
+    const rows = A.S.map((_, k) => `<tr data-k="${k}"><td>S${k}</td>${cells(A, k)}${cells(B, k)}<td>${num(A.run.pts[k].D - B.run.pts[k].D)}</td></tr>`).join('');
+    const pa = a.pay, pb = b.pay, side = D => `<i class="${F.side(D)}">${F.pp(D)}</i>`;
+    return `<table class="ri-tab ri-tab2 mono"><thead><tr><th>k</th><th class="c-opt">A S<sub>k</sub></th><th>A r<sub>k</sub></th><th>A gap</th><th class="c-opt">B S<sub>k</sub></th><th>B r<sub>k</sub></th><th>B gap</th><th>A − B</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="ri-eq ri-eq2 mono">
+        <div><b>R_lin</b><span>A ${F.pct(A.run.R_lin)} · B ${F.pct(B.run.R_lin)}</span><em>${num(A.run.R_lin - B.run.R_lin)}%p</em></div>
+        <div><b>R_comp</b><span>A ${F.pct(A.run.R_comp)} · B ${F.pct(B.run.R_comp)}</span><em>${num(A.run.R_comp - B.run.R_comp)}%p</em></div>
+        <div class="hl"><b>D</b><span>A ${side(A.run.D)} · B ${side(B.run.D)}</span><em>${num(A.run.D - B.run.D)}%p</em></div>
+        <div><b>w_decay</b><span>A ${pa.w.toFixed(4)} · B ${pb.w.toFixed(4)}</span><em>${num(pa.w - pb.w, 1)}%p</em></div>
+        <div class="pool"><b>200 USDC</b><span><i>A <i class="decay">DECAY ${pa.decay.toFixed(2)}</i> · <i class="trend">TREND ${pa.trend.toFixed(2)}</i></i><i>B <i class="decay">DECAY ${pb.decay.toFixed(2)}</i> · <i class="trend">TREND ${pb.trend.toFixed(2)}</i></i></span></div>
+      </div>`;
+  }
+  // one day of both weeks: price, step and gap at S_k, and how far the two gaps stand apart there
+  function dayHtml(a, b, k) {
+    if (k < 0) return '<span class="ri-dh">Point at or tap a day to read both weeks.</span>';
+    const row = (s, n) => { const S = s.w.S, p = s.w.run.pts[k], t = s.w.t0 + k * DAY, rk = k ? S[k] / S[k - 1] - 1 : null;
+      return `<tr><td>${abKey(n)}</td><td>${wday(t)} ${T.dShort(t)}</td><td>${F.px(S[k])}</td><td>${rk == null ? '·' : F.pct(rk)}</td><td class="${k ? F.side(p.D) : 'even'}">${num(p.D)}</td></tr>`; };
+    return `<table class="ri-dtab mono"><thead><tr><th>S${k}</th><th>00:00 UTC</th><th>S<sub>k</sub></th><th>r<sub>k</sub></th><th>gap %p</th></tr></thead><tbody>${row(a, 'A')}${row(b, 'B')}</tbody></table>
+      <div class="ri-dd mono"><span>gap A − B at S${k}</span><b>${num(a.w.run.pts[k].D - b.w.run.pts[k].D)}%p</b></div>`;
+  }
+  // both weeks on one strip, each as % from its own S0: A solid, B dashed, days coloured by which way they moved the gap
+  function stripDraw2(cv, a, b, hiK) {
+    const host = cv.parentNode, R = host.getBoundingClientRect(), dpr = DPR(), w = R.width, h = R.height; if (w < 10) return;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const narrow = w < 460, pl = narrow ? 22 : 34, pr = narrow ? 22 : 34, top = 24, bot = 36;
+    const V = s => s.w.S.map(v => v / s.w.S[0] - 1), va = V(a), vb = V(b), all = va.concat(vb);
+    const lo = Math.min(0, ...all), hi = Math.max(0, ...all), m = (hi - lo) * 0.16 || 0.004;
+    const sY = v => top + (hi + m - v) / (hi - lo + 2 * m) * (h - top - bot), sX = k => pl + k / 7 * (w - pl - pr);
+    g.font = `${narrow ? 9.5 : 10.5}px "Fragment Mono", monospace`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    for (let k = 0; k < 8; k++) { const x = sX(k); g.fillStyle = k === hiK ? 'rgba(235,240,245,.12)' : 'rgba(200,208,216,.06)'; g.fillRect(x - 0.5, 8, 1, h - bot - 4);
+      g.fillStyle = k === hiK ? 'rgba(235,240,245,.95)' : 'rgba(160,170,180,.7)'; g.fillText('S' + k, x, h - 18); g.fillStyle = 'rgba(115,125,135,.85)'; g.fillText(wday(a.w.t0 + k * DAY), x, h - 5); }
+    g.setLineDash([2, 5]); g.strokeStyle = 'rgba(220,226,232,.22)'; g.lineWidth = 1; g.beginPath(); g.moveTo(sX(0), sY(0)); g.lineTo(sX(7), sY(0)); g.stroke(); g.setLineDash([]);
+    g.lineCap = 'round';
+    const path = (s, v, isA) => { const P = s.w.run.pts;
+      for (let k = 1; k < 8; k++) { const c = segC(P[k - 1], P[k]), col = c === 'heat' ? RGB.heat2 : c === 'cool' ? RGB.cool2 : RGB.ink, on = k === hiK;
+        g.save(); if (!isA) g.setLineDash([5, 4]); if (on) { g.shadowColor = `rgba(${col},1)`; g.shadowBlur = 14; }
+        g.strokeStyle = `rgba(${col},${hiK > 0 && !on ? 0.5 : isA ? 0.95 : 0.8})`; g.lineWidth = isA ? (on ? 3.4 : 2.2) : (on ? 2.6 : 1.6);
+        g.beginPath(); g.moveTo(sX(k - 1), sY(v[k - 1])); g.lineTo(sX(k), sY(v[k])); g.stroke(); g.restore(); }
+      for (let k = 1; k < 8; k++) rivet(g, sX(k), sY(v[k]), k === hiK || (hiK > 0 && k === hiK - 1) ? 4.2 : isA ? 3.4 : 2.6); };
+    path(b, vb, false); path(a, va, true); pin(g, sX(0), sY(0), 4.6);
+    // the two ends, named: the upper one above its point, the lower one below
+    const ya = sY(va[7]), yb = sY(vb[7]), aUp = ya <= yb;
+    g.font = `500 ${narrow ? 9.5 : 10.5}px "Fragment Mono", monospace`; g.textAlign = 'right';
+    for (const [k, v, y, up] of [['A', va[7], ya, aUp], ['B', vb[7], yb, !aUp]]) {
+      const t = `${k} ${F.pct(v)}`, tw = g.measureText(t).width, x = sX(7) - 9, ty = clamp(up ? y - 11 : y + 19, 14, h - bot - 4);
+      g.fillStyle = 'rgba(12,15,18,0.72)'; rr(g, x - tw - 4, ty - 11, tw + 8, 15, 3); g.fill();
+      g.fillStyle = k === 'A' ? 'rgba(245,247,250,1)' : 'rgba(200,208,216,.9)'; g.fillText(t, x, ty); }
+  }
+
   PAGES.record = {
     title: 'Record',
-    mount(root) {
+    mount(root, arg) {
       const page = this, st = this.st = { kinds: new Set(KINDS.map(k => k[0])), mode: 'mag', hot: null, src: null, off: [], insp: null };
-      const first = T0S[0], last = T0S[T0S.length - 1];
+      const first = T0S[0], last = T0S[T0S.length - 1], fp = featured();
+      // the featured pair: two weeks of one market that closed together and split apart
+      const pair = fp ? `<a class="rec-pair" id="rec-pair" href="#${hashOf(fp[0], fp[1])}"><span class="label">Compare</span><span class="mono">${fp[0].m.label} ${F.pct(fp[0].w.run.move)} vs ${F.pct(fp[1].w.run.move)}</span><span class="mono"><i aria-hidden="true">→</i> <b class="decay">${(fp[0].pay.w * 100).toFixed(0)}%</b> vs <b class="decay">${(fp[1].pay.w * 100).toFixed(0)}%</b> to DECAY</span></a>` : '';
       root.innerHTML = `
       <section class="rec-head" id="rec-head">
         <div class="label">Record · ${T.wk(first)} → ${T.wk(last)} · ${MARKETS.length} markets at 3×</div>
         <h1 class="rec-h engr">Which markets <span class="decay">chop</span>. <br class="br-n">Which ones <span class="trend">run</span>.</h1>
         <p>Every closed week since ${T.dShort(first)}, scored by the vault's rule from Hyperliquid's 00:00 UTC prices. A route that ends under the bar scores for DECAY, over it for TREND.</p>
+        ${pair}
       </section>
       <section class="rec-main">
         <div class="rec-drawer" id="rec-drawer">
@@ -494,11 +605,26 @@
       // phones start at the newest weeks
       const sc = $('#rec-scroll'); let touched = false; sc.addEventListener('scroll', () => { if (sc.scrollLeft < sc.scrollWidth - sc.clientWidth - 2) touched = true; }, { passive: true });
       const sro = new ResizeObserver(() => { if (!touched && sc.scrollWidth > sc.clientWidth) { sc.scrollLeft = sc.scrollWidth; touched = false; } }); sro.observe(sc); st.off.push(() => sro.disconnect());
+      // a link to a week opens it once the grid is on screen
+      if (arg) requestAnimationFrame(() => { if (this.st === st) this.applyHash(arg); });
     },
 
-    /* ---------- inspection ---------- */
-    inspect(s) {
-      const st = this.st; if (!st) return;
+    /* ---------- the address: #record/<slug>/<week>[+<week>] opens that inspection, #record closes it ---------- */
+    applyHash(arg) {
+      const st = this.st; if (!st) return false;
+      const p = parse(arg);
+      if (p) { this.inspect(p.s, p.s2); return true; }
+      if (st.insp) this.close();
+      // a link to a week the record does not hold lands on the record itself
+      if (location.hash.startsWith('#record/')) history.replaceState(null, '', '#record');
+      document.title = 'decay · Record';
+      return true;
+    },
+
+    /* ---------- inspection: one week, or two of the same market side by side ---------- */
+    inspect(s, s2 = null) {
+      const st = this.st; if (!st || !s) return;
+      if (s2 && (s2.m !== s.m || s2.w.t0 === s.w.t0)) s2 = null;
       if (!st.insp) {
         const ov = el('div', 'ri'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Specimen inspection');
         ov.innerHTML = `<div class="ri-sheet" id="ri-sheet">
@@ -507,73 +633,148 @@
             <div class="ri-res" id="ri-res"></div>
             <div class="ri-nav"><button data-d="-1" aria-label="Previous week">‹</button><button data-d="1" aria-label="Next week">›</button><button class="ri-x" aria-label="Close">×</button></div>
           </header>
-          <div class="ri-row"><div class="ri-weeks" id="ri-weeks"></div><div class="ri-act"><span class="mono">← → week · ↑ ↓ market · Esc</span><a class="ri-go" id="ri-go"></a></div></div>
+          <div class="ri-row"><div class="ri-weeks" id="ri-weeks"></div><div class="ri-act"><span class="mono">← → week · ↑ ↓ market · Esc</span>
+            <div class="ri-tools"><button class="ri-tb ri-two" id="ri-cmp" aria-pressed="false"><span>Compare</span><span>One week</span></button><button class="ri-tb" id="ri-swap" hidden>Swap</button><button class="ri-tb ri-two" id="ri-copy"><span>Copy link</span><span>Copied</span></button></div>
+            <a class="ri-go" id="ri-go"></a></div></div>
           <div class="ri-body">
             <div class="plate ri-plate" id="ri-plate"></div>
             <div class="ri-side">
-              <div class="ri-blk"><div class="ri-cap"><span class="label">The week · one price per 00:00 UTC</span><span class="mono">orange days moved the gap toward DECAY · blue toward TREND</span></div><div class="ri-strip" id="ri-strip"><canvas></canvas></div></div>
-              <div class="ri-blk ri-mathw"><div class="ri-cap"><span class="label">Worked out</span><span class="mono">the vault's settlement, step by step</span></div><div id="ri-math"></div></div>
+              <div class="ri-blk"><div class="ri-cap" id="ri-scap"><span class="label"></span><span class="mono"></span></div><div class="ri-strip" id="ri-strip"><canvas></canvas></div><div class="ri-day" id="ri-day" hidden></div></div>
+              <div class="ri-blk ri-mathw"><div class="ri-cap" id="ri-mcap"><span class="label">Worked out</span><span class="mono"></span></div><div id="ri-math"></div></div>
             </div>
           </div>
         </div>`;
         document.body.appendChild(ov); requestAnimationFrame(() => ov.classList.add('on'));
         document.documentElement.classList.add('ri-lock');
-        const I = st.insp = { ov, s: null, hiK: -1 };
+        const I = st.insp = { ov, s: null, s2: null, cmp: false, hiK: -1, pinK: -1 };
         const plate = I.plate = new Plate($('#ri-plate', ov), { hoverable: true, ghostAlpha: 0.75, crosshair: true, reveal: true, pin: false, padT: 34, padB: 58, padR: 124, metalSeed: 5 });
         const fit = () => { const n = plate.w < 640; if (n === plate._n) return; plate._n = n; plate.o.payScale = !n; plate.o.padR = n ? 22 : 124; plate.o.padT = n ? 22 : 34; plate.o.padB = n ? 50 : 58; plate.resize(); };
         plate.on('resize', fit); fit();
-        const L = tagLayer($('#ri-plate', ov)); I.tFocus = new Tag(L, '', { tone: 'heat', dx: 30, dy: 56, tilt: -1.5 }); I.tHover = new Tag(L, '', { dx: 26, dy: -70 }); I.tHover.hide(true);
-        plate.on('hover', r => { if (!r || r === plate.focus) { I.tHover.hide(true); return; } I.tHover.set(weekTag(r)); I.tHover.node.className = 'tag tone-' + (r.w.run.D > 0 ? 'heat' : 'cool'); I.tHover.hide(false); });
-        plate.on('pick', r => { if (r === plate.focus) return; const s2 = CELL[r.market].find(c => c && !c.live && c.w.t0 === r.w.t0); if (s2) this.inspect(s2); });
+        const L = tagLayer($('#ri-plate', ov)); I.tFocus = new Tag(L, '', { tone: 'heat', dx: 30, dy: 56, tilt: -1.5 }); I.tFocus2 = new Tag(L, '', { dx: 30, dy: -56, tilt: 1.5 }); I.tFocus2.hide(true);
+        I.tHover = new Tag(L, '', { dx: 26, dy: -70 }); I.tHover.hide(true);
+        plate.on('hover', r => { if (!r || r === plate.focus || r === plate.focus2) { I.tHover.hide(true); return; } I.tHover.set(weekTag(r)); I.tHover.node.className = 'tag tone-' + (r.w.run.D > 0 ? 'heat' : 'cool'); I.tHover.hide(false); });
+        // a groove on the plate loads that week; while comparing it becomes week B
+        const take = (m, t0) => { const w = allWeeks(m).find(x => x.t0 === t0); if (!w) return; const sp = specOf(m, w);
+          if (!I.cmp) this.inspect(sp); else if (t0 !== I.s.w.t0 && t0 !== I.s2.w.t0) this.inspect(I.s, sp); };
+        plate.on('pick', r => { if (r !== plate.focus && r !== plate.focus2) take(MK[r.market], r.w.t0); });
+        // the day picked on the strip or the table, lit on each route
+        const lightDay = (g, p, f) => { const a = f.pts[I.hiK - 1], b = f.pts[I.hiK]; g.save(); g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,.95)'; g.shadowColor = 'rgba(255,255,255,.9)'; g.shadowBlur = 18; g.lineWidth = 3; g.beginPath(); g.moveTo(p.X(a.x), p.Y(a.y)); g.lineTo(p.X(b.x), p.Y(b.y)); g.stroke(); g.restore(); p.rivet(p.X(b.x), p.Y(b.y), 5.5, true); };
         plate.extra.push((g, p) => {
-          const f = p.focus; if (!f) return;
-          if (I.hiK > 0 && !p.revealing) { const a = f.pts[I.hiK - 1], b = f.pts[I.hiK]; g.save(); g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,.95)'; g.shadowColor = 'rgba(255,255,255,.9)'; g.shadowBlur = 18; g.lineWidth = 3; g.beginPath(); g.moveTo(p.X(a.x), p.Y(a.y)); g.lineTo(p.X(b.x), p.Y(b.y)); g.stroke(); g.restore(); p.rivet(p.X(b.x), p.Y(b.y), 5.5, true); }
+          const f = p.focus, f2 = I.cmp ? p.focus2 : null; if (!f) return;
+          if (I.hiK > 0 && !p.revealing) { lightDay(g, p, f); if (f2) lightDay(g, p, f2); }
           p.drawPin(p.X(1), p.Y(0), 13, false);
-          const e = f.pts[f.pts.length - 1], an = p.anchor(e); I.tFocus.o.dx = an.x > p.w * 0.5 ? -(I.tw || 280) - 40 : 40; I.tFocus.o.dy = an.y > p.h * 0.5 ? -84 : 84; I.tFocus.hide(p.w < 640); I.tFocus.place(an.x, an.y);
-          if (p.hover && p.hover !== f) { const hh = p.hover.pts[p.hover.pts.length - 1], b = p.anchor(hh); I.tHover.place(b.x, b.y); }
+          const nar = p.w < 640; ov.classList.toggle('ri-nar', nar);
+          if (f2) {
+            // A and B named at their ends; on a narrow plate the header carries both summaries instead of the tags
+            const ea = p.anchor(f.pts[f.pts.length - 1]), eb = p.anchor(f2.pts[f2.pts.length - 1]), aUp = ea.y <= eb.y, near = Math.abs(ea.y - eb.y) < 18;
+            g.save(); g.font = '600 11px "Fragment Mono", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+            for (const [e, k, up] of [[ea, 'A', aUp], [eb, 'B', !aUp]]) { const x = e.x + (e.x > p.w - 40 ? -16 : 16), y = e.y + (near ? (up ? -11 : 11) : 0);
+              g.fillStyle = 'rgba(12,15,18,0.8)'; g.beginPath(); g.roundRect(x - 8, y - 8, 16, 16, 3); g.fill(); g.fillStyle = k === 'A' ? 'rgba(245,247,250,1)' : 'rgba(200,208,216,.92)'; g.fillText(k, x, y + 0.5); }
+            g.restore();
+            I.tFocus.hide(nar); I.tFocus2.hide(nar);
+            if (!nar) { const av = p.trace(f).concat(p.trace(f2), [[p.X(1), p.Y(0)]]);
+              I.tFocus.o.dx = ea.x > p.w * 0.5 ? -(I.tw || 280) - 40 : 40; I.tFocus.o.dy = aUp ? -84 : 84;
+              I.tFocus2.o.dx = eb.x > p.w * 0.5 ? -(I.tw2 || 280) - 40 : 40; I.tFocus2.o.dy = aUp ? 84 : -84;
+              I.tFocus.place(ea.x, ea.y, av); I.tFocus2.place(eb.x, eb.y, av); }
+          } else {
+            const e = f.pts[f.pts.length - 1], an = p.anchor(e); I.tFocus.o.dx = an.x > p.w * 0.5 ? -(I.tw || 280) - 40 : 40; I.tFocus.o.dy = an.y > p.h * 0.5 ? -84 : 84; I.tFocus.hide(nar); I.tFocus.place(an.x, an.y);
+            I.tFocus2.hide(true);
+          }
+          if (p.hover && p.hover !== f && p.hover !== f2) { const hh = p.hover.pts[p.hover.pts.length - 1], b = p.anchor(hh); I.tHover.place(b.x, b.y); }
         });
-        const strip = $('#ri-strip', ov), scv = $('canvas', strip);
-        I.redraw = () => { if (I.s) stripDraw(scv, I.s, I.hiK); };
+        const strip = $('#ri-strip', ov), scv = $('canvas', strip), math = $('#ri-math', ov);
+        I.redraw = () => { if (!I.s) return; if (I.cmp) stripDraw2(scv, I.s, I.s2, I.hiK); else stripDraw(scv, I.s, I.hiK); };
         I.sro = new ResizeObserver(() => I.redraw()); I.sro.observe(strip);
-        const setK = k => { if (k === I.hiK) return; I.hiK = k; I.redraw(); $$('#ri-math tr', ov).forEach(tr => tr.classList.toggle('on', +tr.dataset.k === k && k > 0)); };
-        strip.addEventListener('pointermove', e => { const r = strip.getBoundingClientRect(), narrow = r.width < 460, pl = narrow ? 22 : 34; const k = Math.round((e.clientX - r.left - pl) / (r.width - pl * 2) * 7); setK(clamp(k, 0, 7)); });
-        strip.addEventListener('pointerleave', () => setK(-1));
-        $('#ri-math', ov).addEventListener('pointerover', e => { const tr = e.target.closest('tr[data-k]'); setK(tr ? +tr.dataset.k : -1); });
-        $('#ri-math', ov).addEventListener('pointerleave', () => setK(-1));
+        I.day = () => { const d = $('#ri-day', ov); d.hidden = !I.cmp; if (I.cmp) d.innerHTML = dayHtml(I.s, I.s2, I.hiK); };
+        const setK = k => { if (k === I.hiK) return; I.hiK = k; I.redraw(); $$('#ri-math tr', ov).forEach(tr => tr.classList.toggle('on', +tr.dataset.k === k && k > 0)); I.day(); };
+        // pointing reads a day, a click or a tap keeps it until the next one
+        const kAt = e => { const r = strip.getBoundingClientRect(), pl = r.width < 460 ? 22 : 34; return clamp(Math.round((e.clientX - r.left - pl) / (r.width - pl * 2) * 7), 0, 7); };
+        const keep = k => { I.pinK = I.pinK === k ? -1 : k; setK(I.pinK); };
+        strip.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') setK(kAt(e)); });
+        strip.addEventListener('pointerleave', () => setK(I.pinK));
+        strip.addEventListener('click', e => keep(kAt(e)));
+        math.addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; const tr = e.target.closest('tr[data-k]'); setK(tr ? +tr.dataset.k : I.pinK); });
+        math.addEventListener('pointerleave', () => setK(I.pinK));
+        math.addEventListener('click', e => { const tr = e.target.closest('tbody tr[data-k]'); if (tr) keep(+tr.dataset.k); });
         $$('.ri-nav [data-d]', ov).forEach(b => b.onclick = () => this.step(+b.dataset.d, 0));
         $('.ri-x', ov).onclick = () => this.close(); ov.addEventListener('click', e => { if (e.target === ov) this.close(); });
+        $('#ri-cmp', ov).onclick = () => { if (I.cmp) this.inspect(I.s); else { const b = contrast(I.s); if (b) this.inspect(I.s, b); } };
+        $('#ri-swap', ov).onclick = () => { if (I.cmp) this.inspect(I.s2, I.s); };
+        const cp = $('#ri-copy', ov);
+        cp.onclick = () => {
+          const url = location.href, done = () => { cp.classList.add('ok'); clearTimeout(I.cpT); I.cpT = setTimeout(() => cp.classList.remove('ok'), 1600); };
+          const plain = () => { const t = el('textarea'); t.value = url; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;left:-9999px;top:0'; ov.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); if (ok) done(); };
+          try { navigator.clipboard.writeText(url).then(done, plain); } catch (e) { plain(); }
+        };
         I.key = e => { if (Tour.ui) return; if (e.key === 'Escape') this.close(); else if (e.key === 'ArrowLeft') { e.preventDefault(); this.step(-1, 0); } else if (e.key === 'ArrowRight') { e.preventDefault(); this.step(1, 0); } else if (e.key === 'ArrowUp') { e.preventDefault(); this.step(0, -1); } else if (e.key === 'ArrowDown') { e.preventDefault(); this.step(0, 1); } };
         document.addEventListener('keydown', I.key);
-        $('#ri-weeks', ov).addEventListener('click', e => { const b = e.target.closest('[data-t0]'); if (!b) return; const s2 = CELL[I.s.m.name].find(c => c && !c.live && c.w.t0 === +b.dataset.t0); if (s2) this.inspect(s2); });
+        $('#ri-weeks', ov).addEventListener('click', e => { const b = e.target.closest('[data-t0]'); if (b) take(I.s.m, +b.dataset.t0); });
       }
-      const I = st.insp, ov = I.ov, m = s.m, r = s.w.run, pay = s.pay, prevM = I.s && I.s.m;
-      I.s = s; I.hiK = -1; this.setHot(null);
+      const I = st.insp, ov = I.ov, m = s.m, r = s.w.run, pay = s.pay, prevM = I.s && I.s.m, cmp = !!s2;
+      I.s = s; I.s2 = s2; I.cmp = cmp; I.hiK = -1; I.pinK = -1; this.setHot(null);
+      ov.classList.toggle('ri-c', cmp);
       $('#ri-k', ov).textContent = `${m.kind} · oraclePx(${m.idx0807}) · 3×`;
-      $('#ri-t', ov).innerHTML = `<b>${m.label}</b> <span>${T.wk(s.w.t0)}</span> <span class="mono">${T.range(s.w.t0)}</span>`;
-      $('#ri-res', ov).innerHTML = `<b class="mono ${F.side(r.D)}">D ${F.pp(r.D)}</b><div class="ri-split">${splitBar(pay.w, true)}<div class="mono"><span class="decay">DECAY ${pay.decay.toFixed(2)}</span><span class="trend">TREND ${pay.trend.toFixed(2)}</span></div></div>`;
-      $('#ri-weeks', ov).innerHTML = `<span class="label">${m.label} weeks</span>` + m.weeks.map(w => { const D = w.run.D, inten = Math.abs(DC.split(D) - 0.5) * 2; return `<button data-t0="${w.t0}" class="${w.t0 === s.w.t0 ? 'on ' : ''}${D > 0 ? 'd' : 't'}" style="--i:${(0.18 + 0.82 * inten).toFixed(3)}" title="${T.wk(w.t0)} · D ${F.pp(D)}"><i></i><span class="mono">${T.wk(w.t0)}</span></button>`; }).join('');
+      $('#ri-t', ov).innerHTML = cmp ? `<b>${m.label}</b> <span class="ri-tw">${abKey('A')}${keyOf(s)}</span> <span class="mono">vs</span> <span class="ri-tw">${abKey('B')}${keyOf(s2)}</span>`
+        : `<b>${m.label}</b> <span>${wkName(m, s.w.t0)}</span> <span class="mono">${T.range(s.w.t0)}</span>`;
+      $('#ri-res', ov).innerHTML = cmp ? cmpRes(s, s2) : `<b class="mono ${F.side(r.D)}">D ${F.pp(r.D)}</b><div class="ri-split">${splitBar(pay.w, true)}<div class="mono"><span class="decay">DECAY ${pay.decay.toFixed(2)}</span><span class="trend">TREND ${pay.trend.toFixed(2)}</span></div></div>`;
+      // this market's weeks; a linked week older than the grid sits first, set apart
+      const old = [s, s2].filter(x => x && x.arch).map(x => x.w).sort((a, b) => a.t0 - b.t0);
+      const wbtn = (w, arch) => { const D = w.run.D, inten = Math.abs(DC.split(D) - 0.5) * 2, isA = w.t0 === s.w.t0, isB = cmp && w.t0 === s2.w.t0, nm = arch ? T.wkKey(w.t0) : T.wk(w.t0);
+        return `<button data-t0="${w.t0}" class="${isA ? 'on ' : isB ? 'on2 ' : ''}${arch ? 'arch ' : ''}${D > 0 ? 'd' : 't'}" style="--i:${(0.18 + 0.82 * inten).toFixed(3)}" title="${nm} · D ${F.pp(D)}"><i></i><span class="mono">${cmp && (isA || isB) ? abKey(isA ? 'A' : 'B') : ''}${nm}</span></button>`; };
+      $('#ri-weeks', ov).innerHTML = `<span class="label">${m.label} weeks</span>` + old.map(w => wbtn(w, true)).join('') + (old.length ? '<i class="ri-wgap" aria-hidden="true"></i>' : '') + m.weeks.map(w => wbtn(w, false)).join('');
       const wk = $('#ri-weeks', ov), onb = $('button.on', wk); if (onb && wk.scrollWidth > wk.clientWidth) wk.scrollLeft = onb.offsetLeft - wk.clientWidth / 2;
-      $('#ri-math', ov).innerHTML = mathHtml(s);
+      const [sl, sm] = cmp ? ['Both weeks · % from each S0', 'A solid · B dashed · orange days moved the gap toward DECAY · blue toward TREND'] : ['The week · one price per 00:00 UTC', 'orange days moved the gap toward DECAY · blue toward TREND'];
+      $('#ri-scap .label', ov).textContent = sl; $('#ri-scap .mono', ov).textContent = sm;
+      $('#ri-mcap .mono', ov).textContent = cmp ? 'both settlements, step by step · last column A − B' : 'the vault\'s settlement, step by step';
+      $('#ri-math', ov).innerHTML = cmp ? mathHtml2(s, s2) : mathHtml(s);
+      I.day();
       const go = $('#ri-go', ov); go.href = '#epoch-' + m.slug; go.textContent = `Load ${T.wk(LOAD_T0)} on ${m.label} →`; go.onclick = () => this.close();
-      const nb = this.nbr(s, -1, 0), na = this.nbr(s, 1, 0); $('.ri-nav [data-d="-1"]', ov).disabled = !nb; $('.ri-nav [data-d="1"]', ov).disabled = !na;
-      // the plate: this market's weeks as grooves, this week engraved again
-      const p = I.plate, rs = routesOf([m.name]);
-      if (prevM !== m) { let xmin = 1, xmax = 1, ymin = -0.06, ymax = 0.06; for (const q of rs) for (const pt of q.pts) { xmin = Math.min(xmin, pt.x); xmax = Math.max(xmax, pt.x); ymin = Math.min(ymin, pt.y); ymax = Math.max(ymax, pt.y); }
-        const span = Math.max(1 - xmin, xmax - 1, 0.04) + 0.02; p.o.xr = [1 - span, 1 + span]; p.o.yr = [Math.min(ymin - 0.01, -0.07), Math.max(ymax + 0.01, 0.07)]; p.o.metalSeed = 5 + m.name.length; p.resize(); }
-      p.setRoutes(rs); p.focus = rs.find(q => q.w.t0 === s.w.t0); p.t = 0; p.hover = null; I.tHover.hide(true);
-      I.tFocus.set(weekTag(p.focus)); I.tFocus.node.className = 'tag tone-' + (r.D > 0 ? 'heat' : 'cool'); I.tw = I.tFocus.node.offsetWidth;
+      const cb = $('#ri-cmp', ov); cb.classList.toggle('alt', cmp); cb.setAttribute('aria-pressed', cmp); $('#ri-swap', ov).hidden = !cmp;
+      const nb = cmp ? this.nbr2(-1) : this.nbr(s, -1, 0), na = cmp ? this.nbr2(1) : this.nbr(s, 1, 0); $('.ri-nav [data-d="-1"]', ov).disabled = !nb; $('.ri-nav [data-d="1"]', ov).disabled = !na;
+      // the plate: this market's weeks as grooves, the inspected week engraved again (and the compared one beside it)
+      const p = I.plate, rs = routesOf([m.name]), routeOf = x => rs.find(q => q.w.t0 === x.w.t0) || { id: m.name + '@' + x.w.t0, market: m.name, w: x.w, pts: x.w.run.pts };
+      const fa = routeOf(s), fb = cmp ? routeOf(s2) : null;
+      let xmin = 1, xmax = 1, ymin = -0.06, ymax = 0.06; for (const q of rs.concat([fa, fb].filter(Boolean))) for (const pt of q.pts) { xmin = Math.min(xmin, pt.x); xmax = Math.max(xmax, pt.x); ymin = Math.min(ymin, pt.y); ymax = Math.max(ymax, pt.y); }
+      let span = Math.max(1 - xmin, xmax - 1, 0.04) + 0.02, yr = [Math.min(ymin - 0.01, -0.07), Math.max(ymax + 0.01, 0.07)];
+      // a new market gets its own scale; within one market the scale only widens, so browsing weeks never rescales the plate under you
+      if (prevM === m) { span = Math.max(span, p.o.xr[1] - 1); yr = [Math.min(yr[0], p.o.yr[0]), Math.max(yr[1], p.o.yr[1])]; }
+      if (prevM !== m || span !== p.o.xr[1] - 1 || yr[0] !== p.o.yr[0] || yr[1] !== p.o.yr[1]) { p.o.xr = [1 - span, 1 + span]; p.o.yr = yr; p.o.metalSeed = 5 + m.name.length; p.resize(); }
+      p.setRoutes(rs); p.focus = fa; p.focus2 = fb; p.t = 0; p.hover = null; I.tHover.hide(true);
+      I.tFocus.set(cmp ? cmpTag(fa, 'A') : weekTag(fa)); I.tFocus.node.className = 'tag tone-' + (r.D > 0 ? 'heat' : 'cool'); I.tw = I.tFocus.node.offsetWidth;
+      if (cmp) { I.tFocus2.set(cmpTag(fb, 'B')); I.tFocus2.node.className = 'tag tone-' + (s2.w.run.D > 0 ? 'heat' : 'cool'); I.tFocus2.hide(false); I.tw2 = I.tFocus2.node.offsetWidth; } else I.tFocus2.hide(true);
+      // the address and the title name what is open, without adding a history entry per week
+      const hash = '#' + hashOf(s, s2); if (location.hash !== hash) history.replaceState(null, '', hash);
+      document.title = `decay · ${m.label} ${keyOf(s)}${cmp ? ' vs ' + keyOf(s2) : ''}`;
       I.redraw();
     },
+    // the next week in the grid row, or along every week the market holds when the week is older than the grid
     nbr(s, dw, dm) {
       const st = this.st, rows = MARKETS.filter(m => st.kinds.has(m.kind)).concat(st.kinds.has(s.m.kind) ? [] : [s.m]);
+      if (s.arch && dw) { const L = allWeeks(s.m), w = L[L.findIndex(x => x.t0 === s.w.t0) + dw]; return w ? specOf(s.m, w) : null; }
+      if (s.arch) { let ri = rows.indexOf(s.m); for (let k = 0; k < rows.length; k++) { ri = (ri + dm + rows.length) % rows.length; const L = allWeeks(rows[ri]); if (L.length) return specOf(rows[ri], L.reduce((a, b) => Math.abs(b.t0 - s.w.t0) < Math.abs(a.t0 - s.w.t0) ? b : a)); } return null; }
       if (dw) { const row = CELL[s.m.name]; for (let ci = s.ci + dw; ci >= 0 && ci < NC; ci += dw) { const c = row[ci]; if (c && !c.live) return c; } return null; }
       let ri = rows.indexOf(s.m); for (let k = 0; k < rows.length; k++) { ri = (ri + dm + rows.length) % rows.length; const row = CELL[rows[ri].name]; for (let d = 0; d < NC; d++) for (const ci of [s.ci - d, s.ci + d]) { const c = row[ci]; if (c && !c.live) return c; } } return null;
     },
-    step(dw, dm) { const I = this.st && this.st.insp; if (!I) return; const n = this.nbr(I.s, dw, dm); if (n) this.inspect(n); },
+    // while comparing, ‹ › walk week B through every week of the market, stepping over A
+    nbr2(dw) {
+      const I = this.st && this.st.insp; if (!I || !I.cmp) return null;
+      const L = allWeeks(I.s.m); let i = L.findIndex(x => x.t0 === I.s2.w.t0) + dw;
+      if (L[i] && L[i].t0 === I.s.w.t0) i += dw;
+      return L[i] ? specOf(I.s.m, L[i]) : null;
+    },
+    step(dw, dm) {
+      const I = this.st && this.st.insp; if (!I) return;
+      if (I.cmp && dw) { const n = this.nbr2(dw); if (n) this.inspect(I.s, n); return; }
+      const n = this.nbr(I.s, dw, dm); if (!n) return;
+      // a new market while comparing keeps comparing: its own contrasting week comes along
+      this.inspect(n, I.cmp ? contrast(n) : null);
+    },
     close() {
       const I = this.st && this.st.insp; if (!I) return; this.st.insp = null;
-      document.removeEventListener('keydown', I.key); I.sro.disconnect(); Plate.all.delete(I.plate); document.documentElement.classList.remove('ri-lock');
+      document.removeEventListener('keydown', I.key); I.sro.disconnect(); Plate.all.delete(I.plate); document.documentElement.classList.remove('ri-lock'); clearTimeout(I.cpT);
       I.ov.classList.remove('on'); setTimeout(() => I.ov.remove(), 260);
+      if (location.hash.startsWith('#record/')) history.replaceState(null, '', '#record');
+      if (current === this) document.title = 'decay · Record';
     },
     unmount() { if (!this.st) return; this.close(); this.st.off.forEach(f => f()); this.st = null; },
     tour() {

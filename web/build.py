@@ -1,4 +1,4 @@
-"""Render a self-contained site from a snapshot."""
+"""Render a self-contained site from a snapshot: the app, its per-week receipts under r/, and llms.txt."""
 
 import argparse
 import base64
@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 import shutil
 from urllib.parse import urlsplit
+
+import receipts
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
@@ -49,7 +51,7 @@ def site_url(url):
     return url.rstrip("/")
 
 
-def build(snapshot, out, config, url=None):
+def build(snapshot, out, config, url=None, relay=None):
     policy = json.loads((ROOT.parent / "contracts/script/deployment.json").read_text())
     config = {**config, "policy": {key: policy[key] for key in ("slotThreshold", "marketBond", "epochOffset")}}
     data = json.loads(snapshot.read_text())
@@ -86,6 +88,8 @@ def build(snapshot, out, config, url=None):
         shutil.copyfile(ASSETS / source, out / name)
     if snapshot.resolve() != (out / "snapshot.json").resolve():
         shutil.copyfile(snapshot, out / "snapshot.json")
+    # per-week receipts and llms.txt; the relay journal adds each stamp's HyperEVM transaction and Elysium ticket
+    receipts.build_receipts(data, out, url, relay if relay and relay.exists() else None, policy, (SRC / "adapter.js").read_text())
 
 
 def main():
@@ -94,10 +98,13 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     parser.add_argument("--elysium-rpc", type=loopback_rpc)
     parser.add_argument("--info-url", type=loopback_rpc)
+    parser.add_argument("--token-price-url", type=loopback_rpc)
     parser.add_argument("--site-url", type=site_url)
+    parser.add_argument("--relay", type=Path, help="relay journal (relay.json): links each stamp to its relay transaction")
     args = parser.parse_args()
-    settings = {name: value for name, value in (("elysium", args.elysium_rpc), ("info", args.info_url)) if value}
-    build(args.snapshot, args.out, settings, args.site_url)
+    settings = {name: value for name, value in (("elysium", args.elysium_rpc), ("info", args.info_url),
+                                                ("tokenPriceUrl", args.token_price_url)) if value}
+    build(args.snapshot, args.out, settings, args.site_url, args.relay)
 
 
 if __name__ == "__main__":

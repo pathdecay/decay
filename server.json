@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "org.pathdecay/decay",
+  "description": "Eight MCP tools for vault and oracle reads and unsigned calldata on Elysium 99901 and HyperEVM 999.",
+  "repository": {"url": "https://github.com/pathdecay/decay", "source": "github"},
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "pathdecay",
+      "version": "1.0.0",
+      "runtimeHint": "uvx",
+      "transport": {"type": "stdio"},
+      "environmentVariables": [
+        {"name": "HYPEREVM_RPC_URL", "description": "HyperEVM 999 RPC endpoint.", "default": "https://rpc.hyperliquid.xyz/evm"},
+        {"name": "ELYSIUM_RPC_URL", "description": "Elysium 99901 RPC endpoint.", "default": "https://rpc.elysium.kinetiq.xyz"},
+        {"name": "DECAY_VAULT", "description": "DecayVault on Elysium 99901.", "default": "0x8ba1ab5c86aa160d24e2bd9400a001c6b6700903"},
+        {"name": "DECAY_LENS", "description": "DecayLens on Elysium 99901.", "default": "0x32bea2c906554518c86583901812cfac72b6e9cf"},
+        {"name": "DECAY_RELAY", "description": "RelayOracle on HyperEVM 999.", "default": "0x8ba1ab5c86aa160d24e2bd9400a001c6b6700903"}
+      ]
+    }
+  ]
+}

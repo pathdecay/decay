@@ -60,6 +60,10 @@ const T = {
   now() { return Date.now(); },
   isoWeek(t) { const d = new Date(t); const day = (d.getUTCDay() + 6) % 7; const th = new Date(t - day * DAY + 3 * DAY); const y = th.getUTCFullYear(); const jan4 = Date.UTC(y, 0, 4); const w1 = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY; return 1 + Math.floor((th - w1) / (7 * DAY)); },
   wk(t) { return 'W' + this.isoWeek(t); },
+  // the week's year by the same Thursday rule, so a week key names one week across years
+  isoYear(t) { const day = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - day * DAY + 3 * DAY).getUTCFullYear(); },
+  wkKey(t) { return this.isoYear(t) + '-W' + String(this.isoWeek(t)).padStart(2, '0'); },
+  isoDate(t) { return new Date(t).toISOString().slice(0, 10); },
   dShort(t) { const d = new Date(t); return d.getUTCDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]; },
   range(t0) { return this.dShort(t0) + ' → ' + this.dShort(t0 + 7 * DAY); },
   hms(ms) { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), d = Math.floor(s / 86400); return (d ? d + 'd ' : '') + [Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60].map(v => String(v).padStart(2, '0')).join(':'); },
@@ -249,7 +253,7 @@ class Plate {
   drawCapLabels() {
     const g = this.g, o = this.o, spec = this.capSpec || []; this.capBoxes = [];
     if (!spec.length) return;
-    const hot = this.trace(this.focus).concat(this.trace(this.focus2)); if (this.live) hot.push([this.X(this.live.x), this.Y(this.live.y)]);
+    const hot = this.trace(this.focus).concat(this.trace(this.focus2), this.livePts());
     const x0 = this.X(o.xr[0]), x1 = this.X(o.xr[1]);
     g.save(); g.font = '600 10px "Barlow Condensed", sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
     for (const c of spec) {
@@ -405,12 +409,33 @@ class Plate {
       gr.addColorStop(0, `rgba(240,246,255,${0.75 * br})`); gr.addColorStop(1, 'rgba(240,246,255,0)');
       g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); g.fill(); g.restore(); this.rivet(x, y, 2.6, true); }
   }
+  // every point the live mark covers on the plate: the path's segments, or the single point
+  livePts() { const l = this.live; if (!l) return []; if (Array.isArray(l.pts)) return l.pts.length > 1 ? this.trace(l) : l.pts.map(q => [this.X(q.x), this.Y(q.y)]); return [[this.X(l.x), this.Y(l.y)]]; }
   drawLive() {
+    if (Array.isArray(this.live.pts)) return this.drawLivePath(this.live);
     // the running week's current point (from the latest 0x0807 read); before S2 it rides the bar exactly
     const g = this.g, p = this.live, x = this.X(p.x), y = this.Y(p.y), br = 0.6 + 0.4 * Math.sin(this.t / 520);
     const gr = g.createRadialGradient(x, y, 0, x, y, 18); gr.addColorStop(0, `rgba(240,246,255,${0.9 * br})`); gr.addColorStop(1, 'rgba(240,246,255,0)');
     g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.beginPath(); g.arc(x, y, 18, 0, Math.PI * 2); g.fill(); g.restore();
     g.save(); g.strokeStyle = 'rgba(240,246,255,0.85)'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(this.X(1), this.Y(0)); g.lineTo(x, y); g.stroke(); g.restore();
+    this.rivet(x, y, 3.4, true);
+  }
+  // this week as a path: the stamps the chain holds as a solid line, the live price since the last stamp as a dashed tail
+  drawLivePath(lp) {
+    const g = this.g, cmp = this.o.compact, pts = lp.pts, n = clamp(lp.settledCount, 1, pts.length), tip = pts[pts.length - 1], br = 0.6 + 0.4 * Math.sin(this.t / 520);
+    if (n > 1) {
+      g.save(); g.strokeStyle = 'rgba(240,246,255,0.92)'; g.lineWidth = cmp ? 1.4 : 2; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath(); for (let i = 0; i < n; i++) { const x = this.X(pts[i].x), y = this.Y(pts[i].y); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.restore();
+      for (let i = 1; i < n; i++) this.rivet(this.X(pts[i].x), this.Y(pts[i].y), cmp ? 1.8 : 2.6, false);
+    }
+    if (lp.preview) {
+      const a = pts[n - 1], col = tip.y < -1e-6 ? 'rgba(255,150,100,0.88)' : tip.y > 1e-6 ? 'rgba(143,179,255,0.88)' : 'rgba(240,246,255,0.82)';
+      g.save(); g.setLineDash([4, 4]); g.strokeStyle = col; g.lineWidth = cmp ? 1.2 : 1.8; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(this.X(a.x), this.Y(a.y)); g.lineTo(this.X(tip.x), this.Y(tip.y)); g.stroke(); g.restore();
+    }
+    const x = this.X(tip.x), y = this.Y(tip.y), gr = g.createRadialGradient(x, y, 0, x, y, 18);
+    gr.addColorStop(0, `rgba(240,246,255,${0.9 * br})`); gr.addColorStop(1, 'rgba(240,246,255,0)');
+    g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.beginPath(); g.arc(x, y, 18, 0, Math.PI * 2); g.fill(); g.restore();
     this.rivet(x, y, 3.4, true);
   }
 }
@@ -477,6 +502,8 @@ const MARK = `<svg class="mark" viewBox="0 0 120 64" aria-hidden="true"><path d=
    Written as their addresses in the colophon's mono, like every other address on the site. New tab, no referrer, no parameters. */
 const EXT = [['https://github.com/pathdecay/decay', 'github.com/pathdecay/decay'], ['https://x.com/pathdecay', 'x.com/pathdecay']];
 const extLinks = () => `<span class="ext mono">${EXT.map(([href, text]) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`).join(' · ')}</span>`;
+// an onboarding link off the site (bridge, swap, pair page): new tab, no referrer
+const obLink = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text} ↗</a>`;
 
 /* ---------- router + menu ---------- */
 const PAGES = {};   // id -> {title, mount(root, arg), unmount?}
@@ -500,7 +527,11 @@ function route() {
   const h = (location.hash || '#route').slice(1);
   let id = h, arg = null;
   if (h.startsWith('epoch-')) { id = 'epoch'; arg = h.slice(6); }
-  if (!PAGES[id]) { id = 'route'; }
+  else if (h.startsWith('record/')) { id = 'record'; arg = h.slice(7); }
+  if (!PAGES[id]) { id = 'route'; arg = null; }
+  if (arg != null) try { arg = decodeURIComponent(arg); } catch (e) {}
+  // the page already on screen takes a new week in place: Record opens, switches or closes its inspection, an epoch pins a week
+  if (current && current === PAGES[id] && current.applyHash && current.applyHash(arg) !== false) return;
   const root = $('#app');
   if (current && current.unmount) current.unmount();
   Adapter.clearView();
@@ -545,8 +576,44 @@ const Tour = {
 /* ---------- shared bits ---------- */
 function splitBar(w, big) { return `<div class="split${big ? ' big' : ''}"><i class="s-d" style="flex:${w}"></i><i class="s-t" style="flex:${1 - w}"></i></div>`; }
 function routesOf(names, opt = {}) { const out = []; for (const n of names) for (const w of MK[n].weeks) out.push({ id: n + '@' + w.t0, market: n, w, pts: w.run.pts }); return out; }
-function weekTag(r) { const w = r.w, m = MK[r.market], pay = DC.payout(w.run.D); return `<div class="t-code">${m.label} · ${T.wk(w.t0)} · ${T.range(w.t0)}</div><div class="t-big ${F.side(w.run.D)}">D ${F.pp(w.run.D)}</div><div class="t-sub">price ${F.pct(w.run.move)} · DECAY ${pay.decay.toFixed(2)} · TREND ${pay.trend.toFixed(2)}</div>`; }
-function liveRun(m) { const {S0} = Adapter.currentWeek(m); return S0 > 0 && m.cur.now > 0 ? DC.run([S0, m.cur.now]) : null; }
+// every closed week the snapshot holds for a market, oldest first. The pages draw the last HISTORY_WEEKS (m.weeks);
+// a link can still name an older one. Weeks inside the window are the same objects as m.weeks.
+function allWeeks(m) {
+  const src = (DATA.markets[m.name] || {}).weeks || [], last = m.weeks[m.weeks.length - 1], c = m.allWk;
+  if (c && c.src === src && c.last === last) return c.list;
+  const own = new Map(m.weeks.map(w => [w.t0, w]));
+  const list = src.length ? src.map(w => own.get(w.t0) || { t0: w.t0, S: w.S, run: DC.run(w.S) }) : m.weeks.slice();
+  m.allWk = { src, last, list }; return list;
+}
+// a week of m from 2026-W06 (any case), its start date 2026-02-02, or W06 (the latest W06); null when there is none
+function findWeek(m, token) {
+  if (!m || typeof token !== 'string') return null;
+  const s = token.trim(), list = allWeeks(m);
+  let q = /^(\d{4})-w(\d{1,2})$/i.exec(s);
+  if (q) { const key = q[1] + '-W' + q[2].padStart(2, '0'); return list.find(w => T.wkKey(w.t0) === key) || null; }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return list.find(w => T.isoDate(w.t0) === s) || null;
+  q = /^w(\d{1,2})$/i.exec(s);
+  if (q) { const n = +q[1]; for (let i = list.length - 1; i >= 0; i--) if (T.isoWeek(list[i].t0) === n) return list[i]; }
+  return null;
+}
+// a week inside the drawn window keeps its short name; an older one carries its year
+const wkName = (m, t0) => m && m.weeks.some(w => w.t0 === t0) ? T.wk(t0) : T.wkKey(t0);
+function weekTag(r) { const w = r.w, m = MK[r.market], pay = DC.payout(w.run.D); return `<div class="t-code">${m.label} · ${wkName(m, w.t0)} · ${T.range(w.t0)}</div><div class="t-big ${F.side(w.run.D)}">D ${F.pp(w.run.D)}</div><div class="t-sub">price ${F.pct(w.run.move)} · DECAY ${pay.decay.toFixed(2)} · TREND ${pay.trend.toFixed(2)}</div>`; }
+// this week's path at leverage L: the stamps the chain holds (in order, stopping at the first gap), then the live price as
+// an unsettled tail until S7. With no running epoch it starts from the week's S0 alone. Same DC.run as the contract.
+function livePath(m, L = 3) {
+  const ep = Adapter.running(m, L), stamped = [];
+  if (ep && ep.phase === 'RUNNING' && Adapter.stamp(m, ep, 0) > 0) {
+    for (let k = 0; k < 8; k++) { const px = Adapter.stamp(m, ep, k); if (!(px > 0)) break; stamped.push(px); }
+  } else { const { S0 } = Adapter.currentWeek(m); if (S0 > 0) stamped.push(S0); }
+  if (!stamped.length) return null;
+  const settledCount = stamped.length, settledRun = DC.run(stamped, L);
+  const hasNow = Number.isFinite(m.cur?.now) && m.cur.now > 0, preview = settledCount < 8 && hasNow;
+  const series = preview ? stamped.concat(m.cur.now) : stamped, run = DC.run(series, L), tip = run.pts[run.pts.length - 1];
+  return { ep, L, stamped, settledCount, nextK: settledCount < 8 ? settledCount : null, hasNow, now: hasNow ? m.cur.now : null,
+    preview, gapLive: series.length >= 3, run, settledRun, pts: run.pts, tip };
+}
+function liveRun(m, L = 3) { return livePath(m, L)?.run || null; }
 
 window.addEventListener('hashchange', route);
 document.addEventListener('DOMContentLoaded', () => { buildMenu(); Adapter.start(); route(); });

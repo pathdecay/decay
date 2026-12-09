@@ -1,4 +1,6 @@
 /* $DECAY: SLOT-30 priority loading and the market bond */
+// a $DECAY amount in dollars once the pair has a price; empty otherwise
+const tkUsd = (tokens, note = '') => { const usd = Adapter.decayUsd(tokens); return usd ? `(${usd}${note})` : ''; };
 const TK_RULES = {
   get THRESH() { return Adapter.tokenParam('slotThreshold'); },
   get BOND() { return Adapter.tokenParam('marketBond'); },
@@ -225,15 +227,28 @@ PAGES.token = {
   mount(root) {
     const R = TK_RULES, nv = MK['xyz:NVDA'];
     const st = { od: 2400, ot: 900, side: 'decay', d: 1000, hold: true, ho: 0 };
-    root.innerHTML = `
+    // the official asset: the token DecayVault links and its official pool, ahead of the frame, so a lookalike can be told apart at once
+    const asset = Adapter.officialAsset();
+    const cpBtn = (value, what) => `<button class="tk-cp" data-copy="${value}" aria-label="Copy the ${what}"><span>Copy</span><span>Copied</span></button>`;
+    root.innerHTML = `${asset ? `
+    <section class="wrap tk-asset" id="tk-asset" aria-label="Official asset identity">
+      <div class="tk-as-plate"><i class="tk-rv"></i><i class="tk-rv"></i><i class="tk-rv"></i><i class="tk-rv"></i>
+        <div class="tk-as-top"><span class="label">Official asset identity</span><span class="tk-as-chain"><span class="label">Chain</span><b>Elysium (99901)</b></span>
+          <div class="ob-links mono tk-as-links">${obLink(asset.explorer, 'Elysium Explorer')}<i>·</i>${obLink(asset.dexscreener, 'DexScreener')}<i>·</i>${obLink(asset.gecko, 'GeckoTerminal')}</div></div>
+        <div class="tk-as-v"><div class="tk-as-h"><span class="label">Official $DECAY</span>${cpBtn(asset.token, 'official $DECAY address')}</div><code class="mono" id="tk-as-token">${asset.token}</code></div>
+        <div class="tk-as-v"><div class="tk-as-h"><span class="label">Official Uniswap v4 pool</span>${cpBtn(asset.pool, 'official pool ID')}</div><code class="mono" id="tk-as-pool">${asset.pool}</code></div>
+        <p class="tk-as-note">Check <span class="mono">DecayVault.decayToken()</span> on chain to verify — unrelated pools may share the ticker.</p>
+      </div>
+    </section>` : ''}
     <section class="tk-hero" id="tk-hero">
       <div class="tk-rig plate" id="tk-frame">
         <div class="tk-id" id="tk-id"><i class="tk-rv"></i><i class="tk-rv"></i><i class="tk-rv"></i><i class="tk-rv"></i>
           <div class="tk-id-name"><span class="label">Register</span><h1 class="engr">$DECAY</h1></div>
           <div class="tk-id-rows">
-            <div class="tk-id-row"><b class="mono">${Adapter.value(() => F.int(R.THRESH))}<em>+</em></b><span>Register it and you load first when your side is crowded.</span></div>
-            <div class="tk-id-row"><b class="mono">${Adapter.value(() => F.int(R.BOND))}</b><span>Bond it to open a new market for one week, or burn it to list one for good.</span></div>
+            <div class="tk-id-row"><b class="mono">${Adapter.value(() => F.int(R.THRESH))}<em>+</em></b><span>Register it and you load first when your side is crowded.<small class="usd-est">${Adapter.value(() => tkUsd(R.THRESH, ' · refundable'))}</small></span></div>
+            <div class="tk-id-row"><b class="mono">${Adapter.value(() => F.int(R.BOND))}</b><span>Bond it to open a new market for one week, or burn it to list one for good.<small class="usd-est">${Adapter.value(() => tkUsd(R.BOND, ' · returned on single run'))}</small></span></div>
           </div>
+          <div class="ob-links mono tk-ob">${Adapter.links().swapDecay ? `${obLink(Adapter.links().swapDecay, 'Swap $DECAY on Uniswap')}<i>·</i>${obLink(Adapter.links().dexscreener, 'DexScreener')}<i class="ob-wide">·</i><span class="ob-br ob-narrow" aria-hidden="true"></span>` : ''}${obLink(Adapter.links().bridge, 'Bridge to Elysium')}</div>
         </div>
         <div class="tk-hint mono" id="tk-hint">drag a column to load it</div>
       </div>
@@ -258,7 +273,7 @@ PAGES.token = {
 
     <section class="sec tk-open" id="tk-open">
       <div class="wrap">
-        <div class="sec-h"><div class="label">${Adapter.value(() => `createMarket · bond ${F.int(R.BOND)} $DECAY`)}</div><h2 class="engr">Open any market the oracle prices.</h2>
+        <div class="sec-h"><div class="label">${Adapter.value(() => `createMarket · bond ${F.int(R.BOND)} $DECAY${tkUsd(R.BOND) ? ' ' + tkUsd(R.BOND) : ''}`)}</div><h2 class="engr">Open any market the oracle prices.</h2>
           <p>Pick an asset Hyperliquid's oracle prices, once its index is verified, and a leverage of 2×, 3× or 5×. Post the bond and the market opens on ${Adapter.value(() => T.dShort(Adapter.nextT0()))} at 00:00 UTC. A single run returns the bond after its week. A permanent listing burns it, and anyone can open each new week.</p></div>
         <div class="tk-bench" id="tk-bench">
           <div class="tk-sel">
@@ -275,6 +290,16 @@ PAGES.token = {
     <footer class="foot"><div class="wrap">${MARK}<nav><a href="#route">Route</a><a href="#epochs">Epochs</a><a href="#record">Record</a><a href="#docs">Docs</a></nav><div class="foot-c"><span class="mono">Elysium 99901 · block ${Adapter.value(() => F.int(DATA.chain.elysium_block))}</span>${extLinks()}</div></div></footer>`;
 
     this.off = [];
+    /* ---- official asset: copy the exact string; the button keeps its width while its label flips ---- */
+    $$('.tk-cp', root).forEach(b => {
+      let timer = null;
+      b.onclick = () => {
+        const value = b.dataset.copy, done = () => { b.classList.add('ok'); clearTimeout(timer); timer = setTimeout(() => b.classList.remove('ok'), 1600); };
+        const plain = () => { const t = el('textarea'); t.value = value; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;left:-9999px;top:0'; root.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); if (ok) done(); };
+        try { navigator.clipboard.writeText(value).then(done, plain); } catch (e) { plain(); }
+      };
+      this.off.push(() => clearTimeout(timer));
+    });
     /* ---- load frame ---- */
     const frame = new TkFrame($('#tk-frame')); this.frame = frame;
     const ui = TxUI.token({ root }); this.off.push(() => ui.destroy());
@@ -376,7 +401,7 @@ PAGES.token = {
       const start = Adapter.loading(m, L)?.t0 ?? Adapter.nextT0();
       const open = Boolean(Adapter.market(m, L) && (Adapter.market(m, L).permanent || Adapter.loading(m, L))), call = `createMarket(${tkIdx(m)}, ${L}, permanent)`;
       $('#tk-bondline').innerHTML = `
-        <div class="tk-bs"><span class="label">1 · Post</span><b class="mono">${call}</b><p>${F.int(TK_RULES.BOND)} $DECAY goes into the bond. ${m.label} at ${L}× gets its own plate.</p></div>
+        <div class="tk-bs"><span class="label">1 · Post</span><b class="mono">${call}</b><p>${F.int(TK_RULES.BOND)} $DECAY${Adapter.value(() => tkUsd(TK_RULES.BOND) ? ' ' + tkUsd(TK_RULES.BOND) : '')} goes into the bond. ${m.label} at ${L}× gets its own plate.</p></div>
         <i class="tk-bc"></i>
         <div class="tk-bs"><span class="label">2 · Run</span><b class="mono">${T.wk(start)} · ${T.range(start)}</b><p>Deposits load until ${T.day(start)} 00:00 UTC. Eight stamps, one per midnight, from <span class="mono">oraclePx(${tkIdx(m)})</span>.</p></div>
         <i class="tk-bc"></i>

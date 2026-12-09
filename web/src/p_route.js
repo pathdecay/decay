@@ -36,7 +36,9 @@ PAGES.route = {
 
     /* ---- the plate: the hook at the start, the backdrop for taking part at the end ---- */
     const plate = new Plate(heroHost, { xr, yr, hoverable: true, ghostAlpha: 0.8, padR: 132, crosshair: true, reveal: true, revealMs: 1500 });
-    const lives = MARKETS.map(m => liveRun(m)?.pts[1]).filter(Boolean);
+    // each market's newest point this week (the path's tip): the same single point as before S1
+    const liveTip = m => { const lp = livePath(m); return lp && lp.pts.length > 1 ? lp.tip : null; };
+    const lives = MARKETS.map(liveTip).filter(Boolean);
     plate.setRoutes(all); plate.lives = lives;
     const L = tagLayer(heroHost);
     const tA = new Tag(L, '', { tone: 'cool', dx: 34, dy: -64, tilt: 1.5 }), tB = new Tag(L, '', { tone: 'heat', dx: 34, dy: 64, tilt: -2 });
@@ -71,7 +73,7 @@ PAGES.route = {
       if (p.focus2) { tB.hide(false); const a = p.anchor(end(p.focus2)); tB.place(a.x, a.y, av); } else tB.hide(true);
       if (mode === 'hook' && !tP.node.hidden) tP.place(p.X(1), p.Y(0) - 28, av);
       // this week's tag hangs off the bar: the bar, the pin and the live point stay in view
-      if (mode === 'end') { tM.hide(!p.live); if (p.live) { const a = p.anchor(p.live), bar = av.slice(); for (let x = p.X(p.o.xr[0]); x <= p.X(p.o.xr[1]); x += 12) bar.push([x, p.Y(0)]); tM.place(a.x, a.y, bar); } }
+      if (mode === 'end') { tM.hide(!p.live); if (p.live) { const a = p.anchor(p.live.tip || p.live), bar = av.slice(); for (let x = p.X(p.o.xr[0]); x <= p.X(p.o.xr[1]); x += 12) bar.push([x, p.Y(0)]); tM.place(a.x, a.y, bar); } }
       if (p.hover && !tH.node.hidden) { const b = p.anchor(end(p.hover)); tH.place(b.x, b.y, av); }
     });
 
@@ -101,7 +103,7 @@ PAGES.route = {
       const ex = endSide === 'trend' ? pr.trend : endSide === 'decay' ? pr.decay : null;
       plate.focus = ex ? ex.route : null; plate.rv0 = plate.t; if (ex) { tA.set(weekTag(ex.route)); tone(tA, ex.route); }
       // the tag reads the same week S0 its point is drawn from
-      const m = endM, wk = Adapter.currentWeek(m), run = liveRun(m); plate.live = run?.pts[1];
+      const m = endM, wk = Adapter.currentWeek(m), lp = livePath(m), run = lp && lp.pts.length > 1 ? lp.run : null; plate.live = run ? lp : null;
       tM.set(`<div class="t-code">${m.label} · ${T.wk(wk.t0)} · S0 ${F.px(wk.S0)}</div><div class="t-big">${run ? F.pct(run.move) : '—'} since S0</div><div class="t-sub">${Adapter.liveSplit(Adapter.running(m))}</div>`); tM.node.className = 'tag tone-ink' + (narrow || heroHost.getBoundingClientRect().height < 760 ? ' cmp' : '');
     }
     function setPair(i) {
@@ -111,7 +113,7 @@ PAGES.route = {
     }
     setPair(0);
     this.off.push(Adapter.on(() => {
-      lives.splice(0, lives.length, ...MARKETS.map(m => liveRun(m)?.pts[1]).filter(Boolean));
+      lives.splice(0, lives.length, ...MARKETS.map(liveTip).filter(Boolean));
       if (path.m) path.show(path.m, false);
       if (mode === 'end') { const rv0 = plate.rv0; endState(); plate.rv0 = rv0; }
     }));
